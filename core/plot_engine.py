@@ -1,5 +1,6 @@
 """Plotting engine: validates, applies THEME (coherent background+text), legend, layers and export."""
 from __future__ import annotations
+import dataclasses
 from dataclasses import dataclass
 import matplotlib
 matplotlib.use("Agg")
@@ -458,6 +459,10 @@ def render(layers, df, *, fig=None, figsize=(7, 5), dpi=110, title="", xlabel=""
         _extra_params(layer.params, style, legend, aliases)
         layer.spec.render(ax, df, layer.mapping, layer.params)
 
+    # A plot whose legend is a KEY (the heatmap's annotation strips) cannot have it sitting
+    # on top of the data. Such a renderer flags the axes and the placement follows.
+    if getattr(ax, "_np_force_outside", False) and legend.pos not in ("outside", "free"):
+        legend = dataclasses.replace(legend, pos="outside")
     auto_title, auto_handles, auto_labels = _strip_auto_legend(ax)  # strip BEFORE layout
     theme, fg = _apply_theme(fig, ax, style)
     _apply_axes(ax, style)

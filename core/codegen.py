@@ -13,6 +13,13 @@ def _lit(v):
     return repr(v)
 
 
+def _size_range(p):
+    """Mirror of plot_registry._size_range: area range for the `size` channel."""
+    lo = float(p.get("size_min", 18) or 18)
+    hi = float(p.get("size_max", 72) or 72)
+    return tuple(sorted((lo, hi)))
+
+
 def _pal(p):
     cm = p.get("__colors__")
     return _lit(cm) if cm else _lit(p.get("palette", "viridis"))
@@ -33,7 +40,9 @@ def _layer_code(spec_key, m, p):
     L = []
     if spec_key == "scatter":
         L.append(f"sns.scatterplot(data=df, x={_lit(x)}, y={_lit(y)}, hue={_lit(hue)}, "
-                 f"size={_lit(m.get('size'))}, style={_lit(m.get('style'))}, alpha={p['alpha']}, "
+                 f"size={_lit(m.get('size'))}, "
+                 f"sizes={_size_range(p) if m.get('size') else None}, "
+                 f"style={_lit(m.get('style'))}, alpha={p['alpha']}, "
                  f"palette={_pal(p) if hue else None}, ax=ax)")
         if p.get("regression"):
             L.append(f"_x=pd.to_numeric(df[{_lit(x)}],errors='coerce'); _y=pd.to_numeric(df[{_lit(y)}],errors='coerce')")
@@ -218,6 +227,7 @@ def _layer_code(spec_key, m, p):
 
         if size_col:
             scat_args.append(f"size={_lit(size_col)}")
+            scat_args.append(f"sizes={_size_range(p)}")
         else:
             scat_args.append(f"s={ps}")
 
@@ -411,7 +421,11 @@ def _layer_code(spec_key, m, p):
             L.append("    _xx=np.linspace(0,_f['x'].max()*1.05,200); ax.plot(_xx,_mm(_xx,*_pp),color=_colors[_i],lw=1.6)")
             L.append("    _yh=_mm(_f['x'],*_pp); _ss=float(((_f['y']-_yh)**2).sum()); "
                      "_st=float(((_f['y']-_f['y'].mean())**2).sum())")
-            L.append("    _txt.append(f'Vmax={_pp[0]:.3g}  Km={_pp[1]:.3g}  R2={1-_ss/_st if _st else float('nan'):.3f}')")
+            # R2 computed on its own line: float('nan') inside an f-string delimited by
+            # the same quote only parses on Python 3.12+ (PEP 701), and the exported
+            # script has to run on the 3.10 analysis env too.
+            L.append("    _r2=1-_ss/_st if _st else float('nan')")
+            L.append("    _txt.append(f'Vmax={_pp[0]:.3g}  Km={_pp[1]:.3g}  R2={_r2:.3f}')")
             if p.get("show_km"):
                 L.append("    ax.axvline(_pp[1],ls=':',color=_colors[_i],lw=1)")
         elif spec_key == "growth":
@@ -430,7 +444,8 @@ def _layer_code(spec_key, m, p):
             L.append("    ax.plot(_xx,np.exp(_b)*np.exp(_mu*_xx),'--',lw=1.4,color=_colors[_i])")
             L.append("    _ly=np.log(_w['y']); _yh=_mu*_w['x']+_b")
             L.append("    _ss=float(((_ly-_yh)**2).sum()); _st=float(((_ly-_ly.mean())**2).sum())")
-            L.append("    _txt.append(f'td={np.log(2)/_mu:.3g}  mu={_mu:.3g}  R2={1-_ss/_st if _st else float('nan'):.3f}')")
+            L.append("    _r2=1-_ss/_st if _st else float('nan')")
+            L.append("    _txt.append(f'td={np.log(2)/_mu:.3g}  mu={_mu:.3g}  R2={_r2:.3f}')")
         else:                                   # stdcurve
             L.append("    ax.scatter(_f['x'],_f['y'],s=30,color='#3a6ea5',zorder=3,label='standards')")
             L.append("    _xx=np.linspace(_f['x'].min(),_f['x'].max(),200)")

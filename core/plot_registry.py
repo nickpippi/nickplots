@@ -72,6 +72,19 @@ def _resolve_palette(df, level_col, p):
     return {lv: cm.get(str(lv), base[i]) for i, lv in enumerate(levels)}
 
 
+def _size_range(p):
+    """Area range (points²) the `size` channel is mapped onto.
+
+    seaborn's default is `[.5, 2] * markersize**2` = (18, 72) at markersize 6 —
+    4x in area, but only 2x in diameter, which is why the difference between
+    points is hard to see. Widening the max is what makes it readable.
+    Sorted because min > max silently inverts the mapping (big value -> small dot).
+    """
+    lo = float(p.get("size_min", 18) or 18)
+    hi = float(p.get("size_max", 72) or 72)
+    return tuple(sorted((lo, hi)))
+
+
 def _hue_kw(df, m, p, x_for_fallback=None):
     """When there's no explicit hue but a palette exists, assign hue=x with
     legend=False (seaborn's own recommendation) instead of passing palette without hue."""
@@ -89,6 +102,7 @@ def _r_scatter(ax, df, m, p):
     # only encoding (unless an explicit style column is set).
     style_col = m.get("style") or (m.get("hue") if p.get("shape_hue") else None)
     sns.scatterplot(data=df, x=m["x"], y=m["y"], hue=m.get("hue"), size=m.get("size"),
+                    sizes=_size_range(p) if m.get("size") else None,
                     style=style_col, alpha=p["alpha"],
                     palette=_resolve_palette(df, m["hue"], p) if m.get("hue") else None, ax=ax)
     if p.get("regression") and m.get("x") and m.get("y"):
@@ -343,6 +357,9 @@ def _r_heatmap_matrix(ax, df, m, p):
         ax.set_yticks([])
     if tracks:
         _annot_tracks(ax, df.loc[order], tracks, p, flip, rl)
+        # this legend is the key to the strips, not a series legend: inside the axes it
+        # would be printed over the matrix, so ask the engine to place it outside
+        ax._np_force_outside = True
 
 
 def _annot_tracks(ax, sub, tracks, p, flip, relabel):
@@ -512,6 +529,7 @@ def _r_scatter_density(ax, df, m, p):
     
     if size_col:
         scatter_kws["size"] = size_col
+        scatter_kws["sizes"] = _size_range(p)
     else:
         scatter_kws["s"] = p.get("psize", 22)
         
@@ -897,6 +915,9 @@ _PAL = Param("palette", "palette", "colorblind",
 # Heatmaps use the "palette" as a matplotlib colormap, so it must be a valid
 # colormap name (a categorical palette like "colorblind" is not a colormap).
 _ANNSZ = Param("annot_size", "float", 0, 0, 24, label="number size (0 = auto)")
+# Only used when the "size" channel is filled. Defaults = seaborn's own (18, 72).
+_SIZE_MIN = Param("size_min", "float", 18, 1, 400, label="size channel: smallest point")
+_SIZE_MAX = Param("size_max", "float", 72, 10, 1200, label="size channel: largest point")
 _COLS = Param("cols", "columns", [], label="columns to include (none ticked = all)")
 _CMAP = Param("palette", "palette", "viridis",
               choices=("viridis", "magma", "rocket", "mako", "crest", "flare",
@@ -908,7 +929,8 @@ REGISTRY: dict[str, PlotSpec] = {s.key: s for s in [
                        Channel("hue", accepts=(CATEGORY, NUMBER)),
                        Channel("size", accepts=(NUMBER,)), Channel("style", accepts=(CATEGORY,))],
              params=[_ALPHA, _PAL, Param("regression", "bool", False, label="Regression + R²"),
-                     Param("shape_hue", "bool", False, label="shape by hue (colour-blind safe)")]),
+                     Param("shape_hue", "bool", False, label="shape by hue (colour-blind safe)"),
+                     _SIZE_MIN, _SIZE_MAX]),
     PlotSpec("line", "Line", "axes", _r_line,
              channels=[Channel("x", True), Channel("y", True, (NUMBER,)), Channel("hue", accepts=(CATEGORY,))],
              params=[Param("linewidth", "float", 1.5, 0.5, 6.0),
@@ -946,7 +968,8 @@ REGISTRY: dict[str, PlotSpec] = {s.key: s for s in [
                      Param("alpha", "float", 0.35, 0.05, 0.8, label="background intensity"),
                      Param("grid", "int", 120, 40, 240, label="resolution (solid mode)"),
                      Param("contour", "bool", False, label="contour background (KDE waves)"),
-                     Param("levels", "int", 10, 3, 24, label="number of waves (contour mode)"), _PAL]),
+                     Param("levels", "int", 10, 3, 24, label="number of waves (contour mode)"), _PAL,
+                     _SIZE_MIN, _SIZE_MAX]),
     PlotSpec("dose4pl", "Dose-response (4PL + IC50)", "axes", _r_dose4pl, pickable=True,
              channels=[Channel("x", True, (NUMBER,), "dose"), Channel("y", True, (NUMBER,), "response"),
                        Channel("hue", accepts=(CATEGORY,))],
