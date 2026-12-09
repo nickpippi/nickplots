@@ -1087,15 +1087,30 @@ def _r_morph(ax, df, m, p, method):
     # --- class labels (+ %) in each region, class means (NMA squares) ---
     cls = morph_classify(d, "__x", "__y", st)
     n = max(int(cls.notna().sum()), 1)
-    for c, (x0, x1, y0, y1) in _morph_regions(st, xl, yl).items():
+    labels = []
+    for c, (x0, x1, y0, y1) in _morph_regions(st, (-np.inf, np.inf), (-np.inf, np.inf)).items():
         if x1 <= x0 or y1 <= y0:
             continue
         txt = names[c]
         if p.get("show_pct", True):
             txt += f"\n{100 * (cls == c).sum() / n:.1f}%"
-        ax.text(x0 + 0.015 * (xl[1] - xl[0]), y1 - 0.015 * (yl[1] - yl[0]), txt,
-                ha="left", va="top", fontsize=8, fontweight="bold", color=fg, zorder=6,
-                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.7))
+        labels.append((ax.text(0, 0, txt, ha="left", va="top", fontsize=8, fontweight="bold",
+                               color=fg, zorder=6,
+                               bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none",
+                                         alpha=0.7)), x0, x1, y0, y1))
+
+    def _place(a):
+        # each label sits in the top-left corner of the VISIBLE part of its region, so it
+        # follows any later axis change (Style min/max, locked frame) instead of being
+        # left outside the axes
+        (vx0, vx1), (vy0, vy1) = sorted(a.get_xlim()), sorted(a.get_ylim())
+        for t, x0, x1, y0, y1 in labels:
+            lx0, lx1, ly0, ly1 = max(x0, vx0), min(x1, vx1), max(y0, vy0), min(y1, vy1)
+            t.set_visible(lx1 > lx0 and ly1 > ly0)
+            t.set_position((lx0 + 0.015 * (vx1 - vx0), ly1 - 0.015 * (vy1 - vy0)))
+    ax.callbacks.connect("xlim_changed", _place)
+    ax.callbacks.connect("ylim_changed", _place)
+    _place(ax)
     if p.get("show_means"):
         for c in names:
             s = d[cls == c]
