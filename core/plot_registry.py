@@ -915,10 +915,21 @@ def morph_settings_from(df, m, p, method):
     full = p.get("__full__")
     full = df if full is None else full
     vals = [v.strip() for v in str(p.get("ref_vals") or "").split(",") if v.strip()]
-    return morph_settings(full, m["x"], m["y"], m.get("ref"), vals,
+    return morph_settings(full, m["x"], m["y"], m.get("ref"), vals, locked=parse_ref_lock(p),
                           k_area=p.get("k_area", 2), k_idx=p.get("k_idx", 2),
                           t_ni=p.get("t_ni", 2), t_lrli=p.get("t_lrli", 2),
                           t_srsi=p.get("t_srsi", 2), t_ssi=p.get("t_ssi", 3), method=method)
+
+
+def parse_ref_lock(p):
+    """'mean idx, SD idx, mean area, SD area, n' -> tuple, or None when empty (live)."""
+    txt = str(p.get("ref_lock") or "").strip()
+    if not txt:
+        return None
+    v = [float(t) for t in txt.replace(";", ",").split(",") if t.strip()]
+    if len(v) != 5 or v[1] <= 0 or v[3] <= 0:
+        raise ValueError("Locked reference must be 5 numbers: mean index, SD index, mean area, SD area, n.")
+    return v
 
 
 def morph_names(p, method):
@@ -1054,13 +1065,17 @@ def _r_morph(ax, df, m, p, method):
         ax.add_patch(Ellipse((st["mx"], st["my"]), 2 * st["k_idx"] * st["sx"],
                              2 * st["k_area"] * st["sy"], fill=False, ec="#c0392b", lw=1.4,
                              zorder=3.3))
-    if not (m.get("ref") and str(p.get("ref_vals") or "").strip()):
+    if st["locked"]:
+        ax.text(0.01, 0.01, f"thresholds LOCKED (reference n={st['n_ref']})",
+                transform=ax.transAxes, ha="left", va="bottom", fontsize=7.5, color="#1f4e8c",
+                zorder=7, bbox=dict(fc="white", ec="#1f4e8c", alpha=0.85, boxstyle="round,pad=0.2"))
+    elif not (m.get("ref") and str(p.get("ref_vals") or "").strip()):
         ax.text(0.5, 0.985, "reference = ALL cells — set the reference column + level (healthy control)",
                 transform=ax.transAxes, ha="center", va="top", fontsize=7.5, color="#c0392b",
                 zorder=7, bbox=dict(fc="white", ec="#c0392b", alpha=0.85, boxstyle="round,pad=0.2"))
-    if p.get("show_cov", True):
+    if p.get("show_cov", True) and np.isfinite(st["coverage"]):
         cov = st["coverage"] * 100
-        ax.text(0.99, 0.01, f"ellipse holds {cov:.0f}% of reference (n={st['n_ref']})",
+        ax.text(0.99, 0.01, f"ellipse holds {cov:.0f}% of reference (n={st['n_cov']})",
                 transform=ax.transAxes, ha="right", va="bottom", fontsize=7,
                 color="#c0392b" if cov < 90 else "0.35", zorder=6)
 
@@ -1085,7 +1100,8 @@ def _r_morph(ax, df, m, p, method):
     ax.set_xlabel(x); ax.set_ylabel(y)
     # handles for the on-plot drag (forwarded by api.render)
     ax._np_morph = {k: st[k] for k in ("method", "mx", "sx", "my", "sy", "k_area", "k_idx",
-                                       "t_ni", "t_lrli", "t_srsi", "t_ssi")}
+                                       "t_ni", "t_lrli", "t_srsi", "t_ssi",
+                                       "n_ref", "locked")}
 
 
 def plt_cm(name):
@@ -1120,6 +1136,8 @@ def _morph_spec(key, label, render, method):
                   Channel("id", label="cell id (tracking)"),
                   Channel("time", accepts=(NUMBER,), label="time (tracking order)")],
         params=[Param("ref_vals", "text", "", label="reference level(s), comma-sep (empty = all)"),
+                Param("ref_lock", "text", "",
+                      label="locked reference: mean idx, SD idx, mean area, SD area, n (empty = recompute)"),
                 Param("k_area", "float", 2.0, 0.5, 5.0, label="area SD (ellipse height = Large/Small)"),
                 Param("k_idx", "float", 2.0, 0.5, 5.0, label="index SD (ellipse width)"),
                 Param("t_ni", "float", 2.0, 0.0, 8.0, label="N | I threshold (SD of index)"),

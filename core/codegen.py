@@ -533,7 +533,12 @@ def _layer_code(spec_key, m, p):
         L.append(f"_d['_x']=pd.to_numeric(_d[{_lit(x)}],errors='coerce'); _d['_y']=pd.to_numeric(_d[{_lit(y)}],errors='coerce')")
         L.append("_d=_d.dropna(subset=['_x','_y'])")
         L.append(f"_r=_d[_d[{_lit(ref)}].astype(str).isin({vals!r})] if {_lit(ref)} and {vals!r} else _d   # reference cells")
-        L.append("_mx,_sx,_my,_sy=_r['_x'].mean(),_r['_x'].std(),_r['_y'].mean(),_r['_y'].std()   # sample SD")
+        from .plot_registry import parse_ref_lock
+        lock = parse_ref_lock(p)
+        if lock:
+            L.append(f"_mx,_sx,_my,_sy={lock[0]!r},{lock[1]!r},{lock[2]!r},{lock[3]!r}   # locked reference (n={int(lock[4])})")
+        else:
+            L.append("_mx,_sx,_my,_sy=_r['_x'].mean(),_r['_x'].std(),_r['_y'].mean(),_r['_y'].std()   # sample SD")
         L.append(f"_large,_small=_my+{ka}*_sy,_my-{ka}*_sy")
         L.append(f"_xni,_xlrli,_xsrsi,_xssi=[_mx+k*_sx for k in ({t['t_ni']},{t['t_lrli']},{t['t_srsi']},{t['t_ssi']})]")
         L.append("_c=np.select([(_d['_y']>_large)&(_d['_x']<_xlrli),_d['_y']>_large,(_d['_y']<_small)&(_d['_x']<_xsrsi),"

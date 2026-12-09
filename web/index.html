@@ -769,6 +769,7 @@
           <h3>NMA / CellMorph</h3>
           <p class="hint" data-i18n-html="analysis.morphHint">In the Plot tab pick <b>NMA</b> or <b>CellMorph</b>: X = NII/CII, Y = area, reference column + its healthy level (e.g. control). Thresholds are in SD of the reference cells, as in the papers' spreadsheets. <b>Drag the white dots on the plot</b>: top/bottom of the ellipse (moves Large and Small together), its side (width) and each dashed threshold. Rename the regions in "region names".</p>
           <button class="btn sm" style="width:100%" onclick="morphAutofit()" data-i18n="Fit the ellipse to ≥ 90% of the reference">Fit the ellipse to ≥ 90% of the reference</button>
+          <button class="btn sm" style="margin-top:6px;width:100%" id="morphLockBtn" onclick="morphLock()" data-i18n="Lock thresholds (set as control)">Lock thresholds (set as control)</button>
           <label class="lbl" data-i18n="Group (condition)">Group (condition)</label><select id="morphGrp"></select>
           <label class="lbl" data-i18n="Replicate (optional)">Replicate (optional)</label><select id="morphRep"></select>
           <button class="btn sm" style="margin-top:8px;width:100%" onclick="morphReport()" data-i18n="Summary table (% per class)">Summary table (% per class)</button>
@@ -1502,6 +1503,10 @@ const PT = {
   "Plot an NMA or CellMorph figure first":"Plote primeiro um gráfico NMA ou CellMorph",
   "NMA / CellMorph summary":"Resumo NMA / CellMorph", "Class column created: ":"Coluna de classe criada: ",
   "Ellipse fitted: k = ":"Elipse ajustada: k = ",
+  "Lock thresholds (set as control)":"Travar limiares (definir como controle)",
+  "Unlock thresholds":"Destravar limiares",
+  "Thresholds locked: filters no longer move the lines":"Limiares travados: filtros não movem mais as linhas",
+  "Thresholds unlocked: recomputed from the current data":"Limiares destravados: recalculados do dado atual",
   "Tracking: add Δ columns (value t ÷ t−1)":"Tracking: adicionar colunas Δ (valor t ÷ t−1)",
   "Columns created: ":"Colunas criadas: ",
   "Association between two categorical columns (e.g. treatment × outcome). Chi-square, Cramér's V, and Fisher exact for 2×2. The count table feeds the plot table (exportable).":"Associação entre duas colunas categóricas (ex.: treatment × outcome). Qui-quadrado, V de Cramér e Fisher exato para 2×2. A tabela de contagem alimenta a tabela do gráfico (exportável).",
@@ -1789,6 +1794,7 @@ const PT_PARAM = {
   "size channel: smallest point":"canal tamanho: menor ponto (área)",
   "size channel: largest point":"canal tamanho: maior ponto (área)",
   "reference level(s), comma-sep (empty = all)":"nível(is) de referência, separados por vírgula (vazio = todos)",
+  "locked reference: mean idx, SD idx, mean area, SD area, n (empty = recompute)":"referência travada: média índice, DP índice, média área, DP área, n (vazio = recalcular)",
   "area SD (ellipse height = Large/Small)":"DP da área (altura da elipse = Large/Small)",
   "index SD (ellipse width)":"DP do índice (largura da elipse)",
   "N | I threshold (SD of index)":"limiar N | I (DP do índice)",
@@ -2309,7 +2315,7 @@ async function render(){
   if(!r){ pendingGateFrac=null; maybeLive(); return; }
   if(r.error){ pendingGateFrac=null; showError(r); maybeLive(); return; }
   hideError();
-  LASTRENDER=r;
+  LASTRENDER=r; morphLockLabel();
   if(pendingGateFrac){                 // locked regions: put them back at the same plot fraction
     const xl=r.xlim,yl=r.ylim;
     GATES=pendingGateFrac.map(g=>({name:g.name,color:g.color,
@@ -3198,6 +3204,19 @@ async function morphAutofit(){
   if(!r) return; if(r.error){ toast(r.error,'bad'); return; }
   setMorphParam('k_area',r.k); setMorphParam('k_idx',r.k); render();
   toast(t('Ellipse fitted: k = ')+r.k+' ('+Math.round(100*r.coverage)+'%)','good');
+}
+function morphLock(){
+  const L=morphLayer(); if(!L || !LASTRENDER || !LASTRENDER.morph){ toast(t('Plot an NMA or CellMorph figure first'),'bad'); return; }
+  const M=LASTRENDER.morph, on=!(L.params.ref_lock||'').trim();
+  const r=v=>+v.toPrecision(8);
+  setMorphParam('ref_lock', on ? [r(M.mx),r(M.sx),r(M.my),r(M.sy),M.n_ref].join(', ') : '');
+  render();
+  toast(on ? t('Thresholds locked: filters no longer move the lines') : t('Thresholds unlocked: recomputed from the current data'),'good');
+}
+function morphLockLabel(){
+  const b=$('morphLockBtn'); if(!b) return;
+  const L=morphLayer(), on=!!(L && (L.params.ref_lock||'').trim());
+  b.textContent = on ? t('Unlock thresholds') : t('Lock thresholds (set as control)');
 }
 async function morphReport(){
   const L=morphLayer(); if(!L){ toast(t('Plot an NMA or CellMorph figure first'),'bad'); return; }

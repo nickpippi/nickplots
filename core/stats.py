@@ -1753,9 +1753,13 @@ MORPH_CLASSES = {"cellmorph": ("N", "I", "SR", "SI", "LR", "LI"),
 
 
 def morph_settings(df, idx_col, area_col, ref_col=None, ref_vals=None, k_area=2.0,
-                   k_idx=2.0, t_ni=2.0, t_lrli=2.0, t_srsi=2.0, t_ssi=3.0, method="cellmorph"):
+                   k_idx=2.0, t_ni=2.0, t_lrli=2.0, t_srsi=2.0, t_ssi=3.0, method="cellmorph",
+                   locked=None):
     """Reference statistics + thresholds. ref_vals: list of levels of ref_col that are
-    the healthy reference; empty -> every row is the reference."""
+    the healthy reference; empty -> every row is the reference.
+    locked: (mean idx, SD idx, mean area, SD area, n) frozen from an earlier view, so a
+    filter does not move the lines; coverage is then measured on the reference cells
+    still in df (NaN if none)."""
     d = df
     if ref_col and ref_col in df.columns and ref_vals:
         d = df[df[ref_col].astype(str).isin([str(v) for v in ref_vals])]
@@ -1763,18 +1767,22 @@ def morph_settings(df, idx_col, area_col, ref_col=None, ref_vals=None, k_area=2.
     y = pd.to_numeric(d[area_col], errors="coerce")
     ok = x.notna() & y.notna()
     x, y = x[ok], y[ok]
-    if len(x) < 3:
+    if locked:
+        mx, sx, my, sy = map(float, locked[:4]); n_ref = int(locked[4])
+    elif len(x) < 3:
         raise ValueError("Fewer than 3 reference cells — pick the healthy control level(s).")
-    mx, sx, my, sy = float(x.mean()), float(x.std()), float(y.mean()), float(y.std())
+    else:
+        mx, sx, my, sy, n_ref = float(x.mean()), float(x.std()), float(y.mean()), float(y.std()), len(x)
     nma = method == "nma"
     t_ssi = max(float(t_ssi), float(t_srsi)) if nma else float(t_srsi)
     inside = ((x - mx) / (k_idx * sx)) ** 2 + ((y - my) / (k_area * sy)) ** 2 <= 1
     return dict(method="nma" if nma else "cellmorph", mx=mx, sx=sx, my=my, sy=sy,
-                n_ref=int(len(x)), k_area=float(k_area), k_idx=float(k_idx),
+                n_ref=int(n_ref), n_cov=int(len(x)), locked=bool(locked), k_area=float(k_area), k_idx=float(k_idx),
                 large=my + k_area * sy, small=my - k_area * sy,
                 t_ni=float(t_ni), t_lrli=float(t_lrli), t_srsi=float(t_srsi), t_ssi=t_ssi,
                 x_ni=mx + t_ni * sx, x_lrli=mx + t_lrli * sx, x_srsi=mx + t_srsi * sx,
-                x_ssi=mx + t_ssi * sx, coverage=float(inside.mean()))
+                x_ssi=mx + t_ssi * sx,
+                coverage=float(inside.mean()) if len(x) else float("nan"))
 
 
 def morph_classify(df, idx_col, area_col, st, names=None):

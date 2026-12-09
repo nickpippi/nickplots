@@ -140,6 +140,9 @@ small = pd.DataFrame({'cii': [st7['mx'] - 1, st7['mx'] + 0.5 * st7['sx'], st7['m
                       'area': [st7['small'] - 1] * 3})
 assert list(S.morph_classify(small, 'cii', 'area', st7)) == ['SR', 'S', 'SI']
 assert 0.8 < S.morph_settings(dm, 'cii', 'area', 'cond', ['ctrl'])['coverage'] < 0.92   # 2D normal, k=2: ~86%
+_lk = (st['mx'], st['sx'], st['my'], st['sy'], st['n_ref'])        # locked reference survives a filter
+_sl = S.morph_settings(dm[dm.cond != 'ctrl'], 'cii', 'area', 'cond', ['ctrl'], t_ni=1.5, locked=_lk)
+assert _sl['x_ni'] == st['x_ni'] and _sl['large'] == st['large'] and np.isnan(_sl['coverage'])
 ok('NMA/CellMorph classes match the spreadsheet rule (AM13), ties, 7-class NMA, coverage')
 tr = pd.DataFrame({'id': ['a'] * 3 + ['b'] * 2, 't': [2, 0, 1, 0, 1], 'area': [400., 100, 200, 50, 75]})
 dl = S.morph_deltas(tr, 'id', ['area'], 't')['delta_area']
