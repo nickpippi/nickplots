@@ -324,6 +324,37 @@ Ignoring censoring (e.g. a boxplot of `lifetime`) biases the result — use this
   `*id(track) *px(number) *py(number) time(number, order) hue(category)` · param `loglog`.
   Per‑track MSD averaged within each group; the legend shows the track count.
 
+### Nuclear / cellular morphometry (NMA, CellMorph)
+
+- **NMA (nuclear area × NII)** `key=nma` — Filippi‑Chiela et al. 2012, PLoS ONE 7:e42522.
+- **CellMorph (cell area × CII)** `key=cellmorph` — Quaiato de Oliveira et al. 2025, FEBS J (doi:10.1111/febs.70339).
+
+`*x(number: NII/CII) *y(number: area) ref(category) hue(category|number) style(category) id time(number)`.
+The table must already have the index (NII/CII = Aspect − AreaBox + RadiusRatio + Roundness; if only
+the four shape columns exist, build it with *New column (formula)*).
+
+Rules (transcribed from the CellMorph spreadsheet, sheet *Condition*, cell AM13): mean and sample SD
+of index and area come from the **reference cells only** (`ref` column + `ref_vals`, e.g. the healthy
+control) — computed on the whole view, so split‑by panels share one reference. Large/Small =
+area mean ± `k_area`·SD (the horizontal lines are tangent to the ellipse); each vertical threshold =
+index mean + `t_*`·SD. Large: LR | LI; Small: SR | SI (NMA: SR | S | SI, two thresholds); middle: N | I.
+The **ellipse never classifies** — it is the QC picture; its coverage of the reference is printed
+(protocol: ≥ 90 %, k usually 1.8–2.2). The NMA S class is an inference: NMA.xls was not available,
+the split comes from the Text S2 caption and the leftover S column of the CellMorph sheet.
+
+Params: `k_area`, `k_idx`, `t_ni`, `t_lrli`, `t_srsi` (`t_ssi` for NMA), `names` (rename the regions, in
+order), `view` (points / points + density / density filled — Fig. 1E), `show_ellipse`, `show_pct`,
+`show_means` (NMA squares), `show_ref` (reference crosses), `show_cov`. A numeric `hue` is the
+"multidimensional" plot (Fig. 4C/G/L); `style` marks annexin+/β‑gal+ cells; with `id` (+`time`) it
+becomes trackingCellMorph (path per cell, red start → blue end, arrow at the end).
+
+**Drag on the plot:** white dots on the ellipse top/bottom (k_area — Large and Small move together),
+on its side (k_idx) and on each dashed threshold. Dragging changes the SD multiple, never free
+geometry, so the layout of the papers is kept and the values travel with the plot (project, template).
+**Analysis → NMA / CellMorph:** fit the ellipse to ≥ 90 % of the reference; summary table per group
+(n, % per class, mean ± SD across replicates, class means) or, with `id`, the tracking table (CV of
+area/index, % of time per class); *Create class column* for the bar/stacked/violin figures.
+
 ### Diagnostic / agreement
 
 - **ROC curve (+ AUC)** `key=roc` — `*score(number) *label(2 levels)` · params

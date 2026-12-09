@@ -908,6 +908,238 @@ def _r_stacked(ax, df, m, p):
     ax.legend(title=hue)
 
 
+def morph_settings_from(df, m, p, method):
+    """Reference settings for an NMA/CellMorph layer, always from the FULL view (a facet
+    or a hue subset has no reference cells of its own)."""
+    from .stats import morph_settings
+    full = p.get("__full__")
+    full = df if full is None else full
+    vals = [v.strip() for v in str(p.get("ref_vals") or "").split(",") if v.strip()]
+    return morph_settings(full, m["x"], m["y"], m.get("ref"), vals,
+                          k_area=p.get("k_area", 2), k_idx=p.get("k_idx", 2),
+                          t_ni=p.get("t_ni", 2), t_lrli=p.get("t_lrli", 2),
+                          t_srsi=p.get("t_srsi", 2), t_ssi=p.get("t_ssi", 3), method=method)
+
+
+def morph_names(p, method):
+    from .stats import MORPH_CLASSES
+    canon = MORPH_CLASSES[method]
+    given = [s.strip() for s in str(p.get("names") or "").split(",")]
+    return {c: (given[i] if i < len(given) and given[i] else c) for i, c in enumerate(canon)}
+
+
+def _morph_regions(st, xl, yl):
+    """Rectangles (x0, x1, y0, y1) of each class inside the current view."""
+    lo, hi = st["small"], st["large"]
+    r = {"LR": (xl[0], st["x_lrli"], hi, yl[1]), "LI": (st["x_lrli"], xl[1], hi, yl[1]),
+         "N": (xl[0], st["x_ni"], lo, hi), "I": (st["x_ni"], xl[1], lo, hi),
+         "SR": (xl[0], st["x_srsi"], yl[0], lo)}
+    if st["method"] == "nma":
+        r["S"] = (st["x_srsi"], st["x_ssi"], yl[0], lo)
+    r["SI"] = (st["x_ssi"], xl[1], yl[0], lo)
+    return r
+
+
+def _r_morph(ax, df, m, p, method):
+    """NMA / CellMorph plot: index (NII/CII) on X, area on Y, the normal ellipse and the
+    gating thresholds of the papers, class % per region, class means, density, tracking."""
+    from matplotlib.patches import Ellipse
+    from matplotlib.collections import LineCollection
+    from .stats import morph_classify
+    x, y = m["x"], m["y"]
+    try:
+        st = morph_settings_from(df, m, p, method)
+    except ValueError as e:
+        ax.text(0.5, 0.5, str(e), transform=ax.transAxes, ha="center", va="center",
+                color="#c0392b", wrap=True)
+        return
+    names = morph_names(p, method)
+    d = df.assign(__x=pd.to_numeric(df[x], errors="coerce"),
+                  __y=pd.to_numeric(df[y], errors="coerce")).dropna(subset=["__x", "__y"])
+    tid, tcol = m.get("id"), m.get("time")
+    if tid:                                    # tracking: only the tracked cells
+        d = d[d[tid].notna()]
+    view = p.get("view", "points")
+    fg = "#222222"
+    psize, alpha = float(p.get("psize", 14)), float(p.get("alpha", 0.75))
+
+    # --- density (Fig. 1E CellMorph): KDE of all cells in the panel ---
+    if view != "points" and len(d) > 4:
+        filled = view == "density (filled)"
+        try:
+            sns.kdeplot(x=d["__x"], y=d["__y"], ax=ax, fill=filled, levels=int(p.get("levels", 8)),
+                        thresh=0.05, zorder=1,
+                        **(dict(cmap="Greys") if filled else dict(color="0.45", linewidths=0.7)))
+        except Exception:
+            pass
+
+    # --- cells ---
+    if view != "density (filled)":
+        if tid:            # trackingCellMorph: path per cell, red (start) -> blue (end)
+            cmap = plt_cm("coolwarm_r")
+            for k, s in d.groupby(tid):
+                s = s.sort_values(tcol) if tcol else s
+                xy = s[["__x", "__y"]].to_numpy()
+                if len(xy) < 2:
+                    ax.scatter(xy[:, 0], xy[:, 1], s=psize, color=cmap(0.0), zorder=4)
+                    continue
+                tt = np.linspace(0, 1, len(xy))
+                seg = np.stack([xy[:-1], xy[1:]], axis=1)
+                ax.add_collection(LineCollection(seg, colors=cmap(tt[:-1]), lw=1.1,
+                                                 alpha=alpha, zorder=3))
+                ax.scatter(xy[:, 0], xy[:, 1], c=cmap(tt), s=psize, edgecolor="none",
+                           alpha=alpha, zorder=4)
+                ax.annotate("", xy=xy[-1], xytext=xy[-2], zorder=5,
+                            arrowprops=dict(arrowstyle="-|>", color=cmap(1.0), lw=1.2))
+            ax.autoscale_view()
+            ids = list(pd.unique(d[tid]))
+            ax.scatter([], [], color=cmap(0.0), s=20, label="start")
+            ax.scatter([], [], color=cmap(1.0), s=20, label="end")
+            if len(ids) <= 3:            # Fig. 2B/C: CV of area and index on the plot
+                for k in ids:            # (legend rows: the app manages where the legend sits)
+                    s = d[d[tid] == k]
+                    ax.plot([], [], " ", label=f"{k}: CV area {s['__y'].std() / s['__y'].mean():.2f}, "
+                                               f"CV index {s['__x'].std() / s['__x'].mean():.2f}")
+            ax.legend(title=f"{tid} over time")
+        else:
+            hue = m.get("hue")
+            pal = _resolve_palette(d, hue, p) if hue else None
+            if hue and pd.api.types.is_numeric_dtype(d[hue]):   # 3rd variable (Fig. 4C/G/L)
+                pal = p.get("palette") if p.get("palette") in plt_cm_names() else "viridis"
+            sns.scatterplot(data=d, x="__x", y="__y", hue=hue, style=m.get("style"),
+                            s=psize, alpha=alpha, edgecolor="none", palette=pal,
+                            color=None if hue else "0.25", ax=ax, zorder=2)
+        if p.get("show_ref") and m.get("ref"):   # reference cells as crosses (NMA Fig. 1)
+            vals = [v.strip() for v in str(p.get("ref_vals") or "").split(",") if v.strip()]
+            r = d[d[m["ref"]].astype(str).isin(vals)] if vals else d
+            ax.scatter(r["__x"], r["__y"], marker="+", s=psize * 1.6, color=fg, lw=0.8,
+                       zorder=4, label="reference")
+
+    # --- view that holds the data (the WHOLE view, so split-by panels match), the
+    # ellipse and every threshold ---
+    full = p.get("__full__")
+    full = d if full is None or tid else full
+    fx = pd.to_numeric(full[x], errors="coerce").dropna().to_numpy()
+    fy = pd.to_numeric(full[y], errors="coerce").dropna().to_numpy()
+    if tid:
+        fx, fy = d["__x"].to_numpy(), d["__y"].to_numpy()
+    xs = np.r_[fx, st["mx"] - st["k_idx"] * st["sx"], st["mx"] + st["k_idx"] * st["sx"],
+               st["x_ni"], st["x_lrli"], st["x_srsi"], st["x_ssi"]]
+    ys = np.r_[fy, st["small"], st["large"]]
+    px, py = 0.06 * (np.ptp(xs) or 1), 0.06 * (np.ptp(ys) or 1)
+    xl, yl = [xs.min() - px, xs.max() + px], [ys.min() - py, ys.max() + py]
+    # every band must be tall/wide enough for its 2-line label (name + %), otherwise the
+    # label runs past the axes and is cut by the spine/ticks
+    for _ in range(3):                         # few passes: widening one band grows the span
+        hy, wx = 0.16 * (yl[1] - yl[0]), 0.22 * (xl[1] - xl[0])
+        yl[0] = min(yl[0], st["small"] - hy)
+        yl[1] = max(yl[1], st["large"] + hy)
+        xl[1] = max(xl[1], max(st["x_ni"], st["x_lrli"], st["x_ssi"]) + wx)
+        xl[0] = min(xl[0], min(st["x_ni"], st["x_lrli"], st["x_srsi"]) - wx)
+    xl, yl = tuple(xl), tuple(yl)
+    ax.set_xlim(xl); ax.set_ylim(yl)
+
+    # --- gating geometry: Large/Small lines (tangent to the ellipse) + vertical segments
+    # drawn far past the view (clipped), so a later axis change never shortens them
+    far = 50 * max(yl[1] - yl[0], 1e-9)
+    kw = dict(color=fg, lw=1.0, zorder=3.2)
+    ax.axhline(st["large"], **kw); ax.axhline(st["small"], **kw)
+    ax.plot([st["x_lrli"]] * 2, [st["large"], st["large"] + far], ls="--", **kw)
+    ax.plot([st["x_ni"]] * 2, [st["small"], st["large"]], ls="--", **kw)
+    ax.plot([st["x_srsi"]] * 2, [st["small"] - far, st["small"]], ls="--", **kw)
+    if method == "nma":
+        ax.plot([st["x_ssi"]] * 2, [st["small"] - far, st["small"]], ls="--", **kw)
+    ax.set_xlim(xl); ax.set_ylim(yl)
+    if p.get("show_ellipse", True):
+        ax.add_patch(Ellipse((st["mx"], st["my"]), 2 * st["k_idx"] * st["sx"],
+                             2 * st["k_area"] * st["sy"], fill=False, ec="#c0392b", lw=1.4,
+                             zorder=3.3))
+    if not (m.get("ref") and str(p.get("ref_vals") or "").strip()):
+        ax.text(0.5, 0.985, "reference = ALL cells — set the reference column + level (healthy control)",
+                transform=ax.transAxes, ha="center", va="top", fontsize=7.5, color="#c0392b",
+                zorder=7, bbox=dict(fc="white", ec="#c0392b", alpha=0.85, boxstyle="round,pad=0.2"))
+    if p.get("show_cov", True):
+        cov = st["coverage"] * 100
+        ax.text(0.99, 0.01, f"ellipse holds {cov:.0f}% of reference (n={st['n_ref']})",
+                transform=ax.transAxes, ha="right", va="bottom", fontsize=7,
+                color="#c0392b" if cov < 90 else "0.35", zorder=6)
+
+    # --- class labels (+ %) in each region, class means (NMA squares) ---
+    cls = morph_classify(d, "__x", "__y", st)
+    n = max(int(cls.notna().sum()), 1)
+    for c, (x0, x1, y0, y1) in _morph_regions(st, xl, yl).items():
+        if x1 <= x0 or y1 <= y0:
+            continue
+        txt = names[c]
+        if p.get("show_pct", True):
+            txt += f"\n{100 * (cls == c).sum() / n:.1f}%"
+        ax.text(x0 + 0.015 * (xl[1] - xl[0]), y1 - 0.015 * (yl[1] - yl[0]), txt,
+                ha="left", va="top", fontsize=8, fontweight="bold", color=fg, zorder=6,
+                bbox=dict(boxstyle="round,pad=0.15", fc="white", ec="none", alpha=0.7))
+    if p.get("show_means"):
+        for c in names:
+            s = d[cls == c]
+            if len(s):
+                ax.scatter(s["__x"].mean(), s["__y"].mean(), marker="s", s=46,
+                           color="black", edgecolor="white", lw=0.8, zorder=7)
+    ax.set_xlabel(x); ax.set_ylabel(y)
+    # handles for the on-plot drag (forwarded by api.render)
+    ax._np_morph = {k: st[k] for k in ("method", "mx", "sx", "my", "sy", "k_area", "k_idx",
+                                       "t_ni", "t_lrli", "t_srsi", "t_ssi")}
+
+
+def plt_cm(name):
+    import matplotlib
+    return matplotlib.colormaps[name]
+
+
+def plt_cm_names():
+    import matplotlib
+    return set(matplotlib.colormaps)
+
+
+def _r_cellmorph(ax, df, m, p):
+    _r_morph(ax, df, m, p, "cellmorph")
+
+
+def _r_nma(ax, df, m, p):
+    _r_morph(ax, df, m, p, "nma")
+
+
+def _morph_spec(key, label, render, method):
+    from .stats import MORPH_CLASSES
+    idx = "NII (nuclear irregularity)" if method == "nma" else "CII (cell irregularity)"
+    sm = [Param("t_ssi", "float", 3.0, 0.0, 8.0, label="S | SI threshold (SD of index)")] \
+        if method == "nma" else []
+    return PlotSpec(
+        key, label, "axes", render, pickable=True,
+        channels=[Channel("x", True, (NUMBER,), idx), Channel("y", True, (NUMBER,), "area"),
+                  Channel("ref", accepts=(CATEGORY,), label="reference column (e.g. condition)"),
+                  Channel("hue", accepts=(CATEGORY, NUMBER), label="colour (group or 3rd variable)"),
+                  Channel("style", accepts=(CATEGORY,), label="marker (e.g. annexin+ / β-gal+)"),
+                  Channel("id", label="cell id (tracking)"),
+                  Channel("time", accepts=(NUMBER,), label="time (tracking order)")],
+        params=[Param("ref_vals", "text", "", label="reference level(s), comma-sep (empty = all)"),
+                Param("k_area", "float", 2.0, 0.5, 5.0, label="area SD (ellipse height = Large/Small)"),
+                Param("k_idx", "float", 2.0, 0.5, 5.0, label="index SD (ellipse width)"),
+                Param("t_ni", "float", 2.0, 0.0, 8.0, label="N | I threshold (SD of index)"),
+                Param("t_lrli", "float", 2.0, 0.0, 8.0, label="LR | LI threshold (SD of index)"),
+                Param("t_srsi", "float", 2.0, 0.0, 8.0,
+                      label=("SR | S" if method == "nma" else "SR | SI") + " threshold (SD of index)"),
+                *sm,
+                Param("names", "text", ",".join(MORPH_CLASSES[method]), label="region names (in this order)"),
+                Param("view", "choice", "points",
+                      choices=("points", "points + density", "density (filled)"), label="view"),
+                Param("levels", "int", 8, 3, 20, label="density levels"),
+                Param("show_ellipse", "bool", True, label="normal ellipse"),
+                Param("show_pct", "bool", True, label="% of cells in each region"),
+                Param("show_means", "bool", method == "nma", label="class means (squares)"),
+                Param("show_ref", "bool", False, label="mark reference cells (+)"),
+                Param("show_cov", "bool", True, label="ellipse coverage of the reference"),
+                Param("psize", "float", 14, 2, 80, label="point size"),
+                Param("alpha", "float", 0.75, 0.05, 1.0), _PAL])
+
+
 _ALPHA = Param("alpha", "float", 0.8, 0.0, 1.0)
 _PAL = Param("palette", "palette", "colorblind",
              choices=("colorblind", "cividis", "viridis", "mako", "crest", "flare",
@@ -1089,6 +1321,8 @@ REGISTRY: dict[str, PlotSpec] = {s.key: s for s in [
                        Channel("time", accepts=(NUMBER,), label="time (order)"),
                        Channel("hue", accepts=(CATEGORY,), label="group")],
              params=[Param("loglog", "bool", False, label="log-log axes"), _PAL]),
+    _morph_spec("cellmorph", "CellMorph (cell area × CII)", _r_cellmorph, "cellmorph"),
+    _morph_spec("nma", "NMA (nuclear area × NII)", _r_nma, "nma"),
     PlotSpec("stacked", "Stacked composition (+ chi2/Fisher)", "axes", _r_stacked,
              channels=[Channel("x", True, (CATEGORY,), "condition"),
                        Channel("hue", True, (CATEGORY,), "category")],

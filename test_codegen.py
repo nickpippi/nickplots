@@ -76,8 +76,11 @@ MAP = {
     "stdcurve": {"x": "dose", "y": "response"},
     "roc": {"score": "score", "label": "outcome"},
     "bland_altman": {"m1": "method_a", "m2": "method_b"},
+    "cellmorph": {"x": "value2", "y": "value", "ref": "cond", "hue": "cond"},
+    "nma": {"x": "value2", "y": "value", "ref": "cond"},
 }
-PARAM_OVERRIDE = {"km": {"event_value": "dead"}, "roc": {"positive": "dead"}}
+PARAM_OVERRIDE = {"km": {"event_value": "dead"}, "roc": {"positive": "dead"},
+                  "cellmorph": {"ref_vals": "ctrl"}, "nma": {"ref_vals": "ctrl"}}
 
 
 def defaults(spec, key):

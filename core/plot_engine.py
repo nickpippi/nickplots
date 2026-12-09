@@ -535,6 +535,7 @@ def render_facets(layers, df, facet_col, *, fig=None, ncols=2, figsize=(10, 7), 
         for layer in layers:
             validate(layer.spec, sub, layer.mapping)
             _extra_params(layer.params, style, legend, aliases)
+            layer.params["__full__"] = df      # NMA/CellMorph: reference from the whole view
             try:
                 layer.spec.render(ax, sub, layer.mapping, layer.params)
             except Exception:

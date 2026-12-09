@@ -118,4 +118,32 @@ print(pt.to_string())
 assert len(pt) == 6 and set(pt['condition']) == {'ctrl','drug'} and pt.iloc[0]['well'] == 'A1'
 ok('plate_to_tidy strips labels, maps conditions, 6 wells')
 
+# ---------- NMA / CellMorph: classifier == literal transcription of the sheet (AM13) ----------
+rng = np.random.default_rng(0)
+dm = pd.DataFrame({'cii': rng.normal(1, .3, 400), 'area': rng.normal(500, 150, 400),
+                   'cond': ['ctrl'] * 200 + ['tmz'] * 200})
+st = S.morph_settings(dm, 'cii', 'area', 'cond', ['ctrl'], t_ni=1.5, t_lrli=1.0, t_srsi=0.5)
+ref = dm[dm.cond == 'ctrl']
+assert abs(st['sy'] - ref.area.std(ddof=1)) < 1e-9          # Excel STDEV = sample SD
+def am13(D, I):
+    if D > st['large']: return 'LR' if I < st['x_lrli'] else 'LI'
+    if D < st['small']: return 'SR' if I < st['x_srsi'] else 'SI'
+    return 'I' if I > st['x_ni'] else 'N'
+got = S.morph_classify(dm, 'cii', 'area', st)
+assert list(got) == [am13(a, i) for a, i in zip(dm.area, dm.cii)]
+# a cell exactly ON the N|I threshold is N (strict >), exactly on LR|LI is LI (strict <)
+tie = pd.DataFrame({'cii': [st['x_ni'], st['x_lrli']], 'area': [st['my'], st['large'] + 1]})
+assert list(S.morph_classify(tie, 'cii', 'area', st)) == ['N', 'LI']
+# NMA: the small band gets SR | S | SI (inferência - see stats.py)
+st7 = S.morph_settings(dm, 'cii', 'area', 'cond', ['ctrl'], t_srsi=0.0, t_ssi=1.0, method='nma')
+small = pd.DataFrame({'cii': [st7['mx'] - 1, st7['mx'] + 0.5 * st7['sx'], st7['mx'] + 2 * st7['sx']],
+                      'area': [st7['small'] - 1] * 3})
+assert list(S.morph_classify(small, 'cii', 'area', st7)) == ['SR', 'S', 'SI']
+assert 0.8 < S.morph_settings(dm, 'cii', 'area', 'cond', ['ctrl'])['coverage'] < 0.92   # 2D normal, k=2: ~86%
+ok('NMA/CellMorph classes match the spreadsheet rule (AM13), ties, 7-class NMA, coverage')
+tr = pd.DataFrame({'id': ['a'] * 3 + ['b'] * 2, 't': [2, 0, 1, 0, 1], 'area': [400., 100, 200, 50, 75]})
+dl = S.morph_deltas(tr, 'id', ['area'], 't')['delta_area']
+assert np.isnan(dl[1]) and dl[2] == 2.0 and dl[0] == 2.0 and dl[4] == 1.5   # ratio t/(t-1), per cell, time-sorted
+ok('trackingCellMorph Delta = value(t)/value(t-1) within each cell (sheet Cell1!K45)')
+
 print('\nALL BATCH-2 BACKEND TESTS PASSED')

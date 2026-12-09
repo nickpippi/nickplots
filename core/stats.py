@@ -1732,6 +1732,138 @@ def bland_altman(df, col_a, col_b):
                 n=n, text=text)
 
 
+# ------------------------------------------------------------------------------ #
+# NMA (Filippi-Chiela 2012, PLoS ONE 7:e42522) and CellMorph (Quaiato de Oliveira
+# 2025, FEBS J, doi:10.1111/febs.70339). Rules transcribed from the CellMorph
+# spreadsheet (Data S1, sheet "Condition", cell AM13):
+#   Large if area > mean_A + k_area*SD_A ; Small if area < mean_A - k_area*SD_A
+#   Large: index < mean_I + t_LRLI*SD_I -> LR else LI
+#   Small: index < mean_I + t_SRSI*SD_I -> SR else SI
+#   else : index > mean_I + t_NI*SD_I   -> I  else N
+# mean/SD come from the REFERENCE (healthy control) cells only; SD is the sample SD
+# (Excel STDEV, ddof=1). The ellipse (semi-axes k_idx*SD_I, k_area*SD_A) never
+# classifies: it is the QC picture (protocol: it should hold >= 90% of the
+# reference cells; k usually 1.8-2.2).
+# NMA has 7 classes: the small band is split SR | S | SI by two thresholds
+# (inferência: NMA.xls is not in the supplied material; the split comes from the
+# Text S2 caption "SR of S and S of SI" and the leftover S column of the CellMorph sheet).
+# ------------------------------------------------------------------------------ #
+MORPH_CLASSES = {"cellmorph": ("N", "I", "SR", "SI", "LR", "LI"),
+                 "nma": ("N", "I", "SR", "S", "SI", "LR", "LI")}
+
+
+def morph_settings(df, idx_col, area_col, ref_col=None, ref_vals=None, k_area=2.0,
+                   k_idx=2.0, t_ni=2.0, t_lrli=2.0, t_srsi=2.0, t_ssi=3.0, method="cellmorph"):
+    """Reference statistics + thresholds. ref_vals: list of levels of ref_col that are
+    the healthy reference; empty -> every row is the reference."""
+    d = df
+    if ref_col and ref_col in df.columns and ref_vals:
+        d = df[df[ref_col].astype(str).isin([str(v) for v in ref_vals])]
+    x = pd.to_numeric(d[idx_col], errors="coerce")
+    y = pd.to_numeric(d[area_col], errors="coerce")
+    ok = x.notna() & y.notna()
+    x, y = x[ok], y[ok]
+    if len(x) < 3:
+        raise ValueError("Fewer than 3 reference cells — pick the healthy control level(s).")
+    mx, sx, my, sy = float(x.mean()), float(x.std()), float(y.mean()), float(y.std())
+    nma = method == "nma"
+    t_ssi = max(float(t_ssi), float(t_srsi)) if nma else float(t_srsi)
+    inside = ((x - mx) / (k_idx * sx)) ** 2 + ((y - my) / (k_area * sy)) ** 2 <= 1
+    return dict(method="nma" if nma else "cellmorph", mx=mx, sx=sx, my=my, sy=sy,
+                n_ref=int(len(x)), k_area=float(k_area), k_idx=float(k_idx),
+                large=my + k_area * sy, small=my - k_area * sy,
+                t_ni=float(t_ni), t_lrli=float(t_lrli), t_srsi=float(t_srsi), t_ssi=t_ssi,
+                x_ni=mx + t_ni * sx, x_lrli=mx + t_lrli * sx, x_srsi=mx + t_srsi * sx,
+                x_ssi=mx + t_ssi * sx, coverage=float(inside.mean()))
+
+
+def morph_classify(df, idx_col, area_col, st, names=None):
+    """Class of each row (Series aligned to df.index; NaN where index/area is missing).
+    names: optional {canonical: display} rename (e.g. {'N': 'Normal'})."""
+    a = pd.to_numeric(df[area_col], errors="coerce").to_numpy(float)
+    i = pd.to_numeric(df[idx_col], errors="coerce").to_numpy(float)
+    large, small = a > st["large"], a < st["small"]
+    conds = [large & (i < st["x_lrli"]), large,
+             small & (i < st["x_srsi"])]
+    labs = ["LR", "LI", "SR"]
+    if st["method"] == "nma":
+        conds.append(small & (i < st["x_ssi"])); labs.append("S")
+    conds += [small, i > st["x_ni"]]; labs += ["SI", "I"]
+    out = np.select(conds, labs, "N").astype(object)
+    out[~(np.isfinite(a) & np.isfinite(i))] = None
+    s = pd.Series(out, index=df.index, name="class")
+    return s.map(lambda v: (names or {}).get(v, v) if v is not None else None)
+
+
+def morph_summary(df, cls, group_col=None, rep_col=None, idx_col=None, area_col=None,
+                  order=None):
+    """Spreadsheet steps 13-16: per group, n and % of each class; with replicates, the
+    mean +/- SD of the % across replicates (the replicate is the unit, not the cell);
+    plus mean area / index per class. Returns (columns, rows)."""
+    d = df.assign(__c=cls).dropna(subset=["__c"])
+    g = d[group_col].astype(str) if group_col else pd.Series("all", index=d.index)
+    classes = list(order) if order else sorted(d["__c"].unique())
+    het = bool(idx_col and area_col)       # CV of area / index per group (Fig. S5C, S10M-P)
+    cols = ["group", "n"] + [f"% {c}" for c in classes] + (["CV area", "CV index"] if het else [])
+    rows = []
+    for lv in pd.unique(g):
+        sub = d[g == lv]
+        cv = []
+        if het:
+            for col in (area_col, idx_col):
+                v = pd.to_numeric(sub[col], errors="coerce")
+                cv.append(f"{v.std() / v.mean():.3f}" if len(v.dropna()) > 1 and v.mean() else "—")
+        if rep_col:
+            pct = (sub.groupby(sub[rep_col].astype(str))["__c"].value_counts(normalize=True)
+                   .unstack(fill_value=0).reindex(columns=classes, fill_value=0) * 100)
+            cells = [f"{pct[c].mean():.1f} ± {pct[c].std():.1f}" if len(pct) > 1
+                     else f"{pct[c].mean():.1f}" for c in classes]
+            rows.append([f"{lv} ({len(pct)} rep)", len(sub)] + cells + cv)
+        else:
+            vc = sub["__c"].value_counts(normalize=True) * 100
+            rows.append([lv, len(sub)] + [f"{vc.get(c, 0):.1f}" for c in classes] + cv)
+    if het:                           # mean area / index of each class (NMA: the squares)
+        for col, lab in ((area_col, "mean area"), (idx_col, "mean index")):
+            v = pd.to_numeric(d[col], errors="coerce")
+            m = v.groupby(d["__c"]).mean()
+            rows.append([f"{lab} (all groups)", ""] +
+                        [f"{m[c]:.4g}" if c in m.index else "" for c in classes] + ["", ""])
+    return cols, rows
+
+
+def morph_tracks(df, id_col, idx_col, area_col, cls, time_col=None):
+    """trackingCellMorph: per cell, number of time points, CV (SD/mean) of area and of
+    the index over time, and % of the time spent in each class. Returns (cols, rows)."""
+    d = df.assign(__c=cls)
+    if time_col:
+        d = d.sort_values(time_col)
+    classes = sorted(d["__c"].dropna().unique())
+    cols = (["cell", "points", "CV area", "CV index", "VAR area", "VAR index"]
+            + [f"% time {c}" for c in classes])
+    rows = []
+    cv = lambda v: f"{v.std() / v.mean():.3f}" if len(v.dropna()) > 1 and v.mean() else "—"
+    var = lambda v: f"{v.var():.4g}" if len(v.dropna()) > 1 else "—"     # VAR.S, as the sheet
+    for k, s in d.groupby(id_col, sort=True):
+        a = pd.to_numeric(s[area_col], errors="coerce")
+        x = pd.to_numeric(s[idx_col], errors="coerce")
+        vc = s["__c"].value_counts(normalize=True) * 100
+        rows.append([str(k), int(len(s)), cv(a), cv(x), var(a), var(x)]
+                    + [f"{vc.get(c, 0):.0f}" for c in classes])
+    return cols, rows
+
+
+def morph_deltas(df, id_col, cols, time_col=None):
+    """trackingCellMorph 'Delta' = value(t) / value(t-1) within each cell - a RATIO, as in
+    the spreadsheet (Data S2, Cell1!K45 = C14/C13), not a difference. NaN at each cell's
+    first time point. Returns {new_column_name: Series aligned to df.index}."""
+    d = df.sort_values(time_col) if time_col else df
+    out = {}
+    for c in cols:
+        v = pd.to_numeric(d[c], errors="coerce")
+        out[f"delta_{c}"] = (v / v.groupby(d[id_col]).shift(1)).reindex(df.index)
+    return out
+
+
 def _demo():
     """Self-check for the maths above (run: python -m core.stats)."""
     rng = np.random.default_rng(7)

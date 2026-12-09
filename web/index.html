@@ -766,6 +766,21 @@
           <button class="btn sm" style="margin-top:8px;width:100%" id="pairBtn" onclick="rankPairs()" data-i18n="Rank pairs">Rank pairs</button>
         </div>
         <div class="sectile">
+          <h3>NMA / CellMorph</h3>
+          <p class="hint" data-i18n-html="analysis.morphHint">In the Plot tab pick <b>NMA</b> or <b>CellMorph</b>: X = NII/CII, Y = area, reference column + its healthy level (e.g. control). Thresholds are in SD of the reference cells, as in the papers' spreadsheets. <b>Drag the white dots on the plot</b>: top/bottom of the ellipse (moves Large and Small together), its side (width) and each dashed threshold. Rename the regions in "region names".</p>
+          <button class="btn sm" style="width:100%" onclick="morphAutofit()" data-i18n="Fit the ellipse to ≥ 90% of the reference">Fit the ellipse to ≥ 90% of the reference</button>
+          <label class="lbl" data-i18n="Group (condition)">Group (condition)</label><select id="morphGrp"></select>
+          <label class="lbl" data-i18n="Replicate (optional)">Replicate (optional)</label><select id="morphRep"></select>
+          <button class="btn sm" style="margin-top:8px;width:100%" onclick="morphReport()" data-i18n="Summary table (% per class)">Summary table (% per class)</button>
+          <div class="statusbox" id="morphOut" style="white-space:pre-wrap;font-family:ui-monospace,monospace;font-size:11px">—</div>
+          <div class="row2" style="margin-top:6px;align-items:center">
+            <input type="text" id="morphCol" value="Class" style="flex:1">
+            <button class="btn sm" style="flex:0 0 auto" onclick="morphColumn()" data-i18n="Create class column">Create class column</button>
+          </div>
+          <button class="btn sm ghost" style="margin-top:6px;width:100%" onclick="morphDeltas()" data-i18n="Tracking: add Δ columns (value t ÷ t−1)">Tracking: add Δ columns (value t ÷ t−1)</button>
+          <p class="hint" data-i18n-html="analysis.morphMore">Other figures of the papers, from the class column: % per class → <b>Bar ± error</b> or <b>Stacked</b>; area/CII per class → <b>Violin</b>; nuclear/cell area ratio → <b>Formula</b> + <b>Box</b> with significance; area and CII over time → <b>Line</b> (hue = cell id). With a cell id in the plot, the summary becomes the tracking table (CV, % of time per class).</p>
+        </div>
+        <div class="sectile">
           <h3 data-i18n="Threshold lines &amp; regions">Threshold lines &amp; regions</h3>
           <p class="hint" data-i18n-html="analysis.linesHint">Lines to split the plot. Choose the type: <b>Horizontal</b> (give Y), <b>Vertical</b> (give X) or <b>Slanted</b> (X, Y and angle in degrees on the data scale). In "Edit on the plot" you can also drag the lines. Uses the X/Y/hue from the Plot tab.</p>
           <label class="lbl" data-i18n="Line type">Line type</label>
@@ -1481,6 +1496,14 @@ const PT = {
   // --- analysis: methods + contingency ---
   "Methods sentence (copy-ready)":"Frase de métodos (pronta para colar)",
   "Composition test (chi² / Fisher)":"Teste de composição (qui² / Fisher)",
+  "Fit the ellipse to ≥ 90% of the reference":"Ajustar a elipse a ≥ 90% da referência",
+  "Group (condition)":"Grupo (condição)", "Replicate (optional)":"Réplica (opcional)",
+  "Summary table (% per class)":"Tabela-resumo (% por classe)", "Create class column":"Criar coluna de classe",
+  "Plot an NMA or CellMorph figure first":"Plote primeiro um gráfico NMA ou CellMorph",
+  "NMA / CellMorph summary":"Resumo NMA / CellMorph", "Class column created: ":"Coluna de classe criada: ",
+  "Ellipse fitted: k = ":"Elipse ajustada: k = ",
+  "Tracking: add Δ columns (value t ÷ t−1)":"Tracking: adicionar colunas Δ (valor t ÷ t−1)",
+  "Columns created: ":"Colunas criadas: ",
   "Association between two categorical columns (e.g. treatment × outcome). Chi-square, Cramér's V, and Fisher exact for 2×2. The count table feeds the plot table (exportable).":"Associação entre duas colunas categóricas (ex.: treatment × outcome). Qui-quadrado, V de Cramér e Fisher exato para 2×2. A tabela de contagem alimenta a tabela do gráfico (exportável).",
   "Rows (categorical)":"Linhas (categórica)","Columns (categorical)":"Colunas (categórica)",
   "Test association":"Testar associação","Contingency table":"Tabela de contingência",
@@ -1652,6 +1675,12 @@ const HTML_HINTS = {
   "legend.tip":{
     en:'Tip: you can <b>click and drag the legend</b> directly on the plot — it switches to "Free" mode and stays where you drop it.',
     pt:'Dica: você pode <b>clicar e arrastar a legenda</b> direto no gráfico — ela passa para o modo "Livre" e fica onde você soltar.'},
+  "analysis.morphHint":{
+    en:'In the Plot tab pick <b>NMA</b> or <b>CellMorph</b>: X = NII/CII, Y = area, reference column + its healthy level (e.g. control). Thresholds are in SD of the reference cells, as in the papers\' spreadsheets. <b>Drag the white dots on the plot</b>: top/bottom of the ellipse (moves Large and Small together), its side (width) and each dashed threshold. Rename the regions in "region names".',
+    pt:'Na aba Gráfico escolha <b>NMA</b> ou <b>CellMorph</b>: X = NII/CII, Y = área, coluna de referência + o nível saudável (ex.: controle). Os limiares ficam em DP das células de referência, como nas planilhas dos artigos. <b>Arraste os pontos brancos no gráfico</b>: topo/base da elipse (move Large e Small juntos), a lateral (largura) e cada limiar tracejado. Renomeie as regiões em "nomes das regiões".'},
+  "analysis.morphMore":{
+    en:'Other figures of the papers, from the class column: % per class → <b>Bar ± error</b> or <b>Stacked</b>; area/CII per class → <b>Violin</b>; nuclear/cell area ratio → <b>Formula</b> + <b>Box</b> with significance; area and CII over time → <b>Line</b> (hue = cell id). With a cell id in the plot, the summary becomes the tracking table (CV, % of time per class).',
+    pt:'Outras figuras dos artigos, a partir da coluna de classe: % por classe → <b>Barra/ponto ± erro</b> ou <b>Composição empilhada</b>; área/CII por classe → <b>Violino</b>; razão área nuclear/celular → <b>Fórmula</b> + <b>Boxplot</b> com significância; área e CII no tempo → <b>Linha</b> (hue = id da célula). Com id da célula no gráfico, o resumo vira a tabela de tracking (CV, % do tempo em cada classe).'},
   "analysis.diversityHint":{
     en:'Two views. <b>Groups per region</b>: inside each gate, the count of each group and the Shannon of that mixture (H≈0 = pure region). <b>Regions per group</b> (relative): for each treatment, the diversity of the regions it occupies. <b>H</b> in nats, <b>J</b> = Pielou (0–1). Result in the plot table.',
     pt:'Duas visões. <b>Grupos por região</b>: dentro de cada gate, a contagem de cada grupo e o Shannon dessa mistura (H≈0 = região pura). <b>Regiões por grupo</b> (relativo): para cada tratamento, a diversidade das regiões que ele ocupa. <b>H</b> em nats, <b>J</b> = Pielou (0–1). Resultado na tabela do gráfico.'},
@@ -1731,6 +1760,7 @@ const PT_SPEC = {
   msd:"MSD (deslocamento quadrático médio)", stacked:"Composição empilhada (+ qui²/Fisher)",
   michaelis:"Michaelis-Menten (Km / Vmax)", growth:"Curva de crescimento (tempo de duplicação)",
   stdcurve:"Curva-padrão (+ R²)",
+  cellmorph:"CellMorph (área celular × CII)", nma:"NMA (área nuclear × NII)",
 };
 const PT_PARAM = {
   alpha:"alpha", palette:"paleta", bins:"bins", kde:"kde", fill:"preencher",
@@ -1758,10 +1788,25 @@ const PT_PARAM = {
   "shape by hue (colour-blind safe)":"forma por hue (seguro p/ daltônicos)",
   "size channel: smallest point":"canal tamanho: menor ponto (área)",
   "size channel: largest point":"canal tamanho: maior ponto (área)",
+  "reference level(s), comma-sep (empty = all)":"nível(is) de referência, separados por vírgula (vazio = todos)",
+  "area SD (ellipse height = Large/Small)":"DP da área (altura da elipse = Large/Small)",
+  "index SD (ellipse width)":"DP do índice (largura da elipse)",
+  "N | I threshold (SD of index)":"limiar N | I (DP do índice)",
+  "LR | LI threshold (SD of index)":"limiar LR | LI (DP do índice)",
+  "SR | SI threshold (SD of index)":"limiar SR | SI (DP do índice)",
+  "SR | S threshold (SD of index)":"limiar SR | S (DP do índice)",
+  "S | SI threshold (SD of index)":"limiar S | SI (DP do índice)",
+  "region names (in this order)":"nomes das regiões (nesta ordem)", view:"visualização",
+  "density levels":"níveis de densidade", "normal ellipse":"elipse normal",
+  "% of cells in each region":"% de células em cada região",
+  "class means (squares)":"médias das classes (quadrados)",
+  "mark reference cells (+)":"marcar células de referência (+)",
+  "ellipse coverage of the reference":"cobertura da elipse sobre a referência",
 };
 const PT_CHOICE = { bar:"barra", point:"ponto", mean:"média", median:"mediana",
                     SD:"DP", SEM:"EPM", CI95:"IC95", none:"nenhum",
-                    pearson:"Pearson", spearman:"Spearman", linear:"linear", "4pl":"4PL" };
+                    pearson:"Pearson", spearman:"Spearman", linear:"linear", "4pl":"4PL",
+                    points:"pontos", "points + density":"pontos + densidade", "density (filled)":"densidade (preenchida)" };
 const PT_CHANNEL = { x:"X", y:"Y", hue:"Hue", size:"Tamanho", style:"Estilo",
                      dose:"dose", response:"resposta", "sample (id)":"amostra (id)",
                      "p-value":"p-valor", log2FC:"log2FC",
@@ -1771,7 +1816,14 @@ const PT_CHANNEL = { x:"X", y:"Y", hue:"Hue", size:"Tamanho", style:"Estilo",
                      "time (order)":"tempo (ordem)", category:"categoria",
                      "[S] substrate":"[S] substrato", "v (rate)":"v (velocidade)",
                      time:"tempo", "OD / signal":"OD / sinal",
-                     "known concentration":"concentração conhecida", signal:"sinal" };
+                     "known concentration":"concentração conhecida", signal:"sinal",
+                     "NII (nuclear irregularity)":"NII (irregularidade nuclear)",
+                     "CII (cell irregularity)":"CII (irregularidade celular)", area:"área",
+                     "reference column (e.g. condition)":"coluna de referência (ex.: condição)",
+                     "colour (group or 3rd variable)":"cor (grupo ou 3ª variável)",
+                     "marker (e.g. annexin+ / β-gal+)":"marcador (ex.: anexina+ / β-gal+)",
+                     "cell id (tracking)":"id da célula (tracking)",
+                     "time (tracking order)":"tempo (ordem do tracking)" };
 const PT_THEME = {
   "Light · grid":"Claro · grade", "Light · ticks":"Claro · ticks", "Light · clean":"Claro · limpo",
   "Dark · grid":"Escuro · grade", "Dark · plain":"Escuro · liso", "Slate":"Ardósia",
@@ -2104,6 +2156,8 @@ const PLOT_DESC = {
   michaelis:{en:"Enzyme kinetics fit: Km and Vmax.",pt:"Ajuste de cinética enzimática: Km e Vmax."},
   growth:{en:"Growth curve with the doubling time.",pt:"Curva de crescimento com o tempo de duplicação."},
   stdcurve:{en:"Calibration curve; interpolate unknowns in Bench math.",pt:"Curva de calibração; interpole desconhecidos em Cálculos de bancada."},
+  cellmorph:{en:"CellMorph (Quaiato de Oliveira 2025): cell area × CII, normal ellipse and N/I/SR/SI/LR/LI gates from the reference cells. Drag the gates on the plot.",pt:"CellMorph (Quaiato de Oliveira 2025): área celular × CII, elipse normal e gates N/I/SR/SI/LR/LI a partir das células de referência. Arraste os gates no gráfico."},
+  nma:{en:"NMA (Filippi-Chiela 2012): nuclear area × NII, normal ellipse and the 7 classes (N, I, SR, S, SI, LR, LI). Drag the gates on the plot.",pt:"NMA (Filippi-Chiela 2012): área nuclear × NII, elipse normal e as 7 classes (N, I, SR, S, SI, LR, LI). Arraste os gates no gráfico."},
 };
 function updatePlotDesc(){
   const d=PLOT_DESC[$('plotType').value];
@@ -2246,6 +2300,7 @@ function dRender(){ if(rAF) clearTimeout(rAF); rAF=setTimeout(render,140); }
 
 async function render(){
   if(!STACK.length || busy) return;
+  if(STACK.length===1 && SPEC && STACK[0].spec_key===SPEC.key && MORPH_KEYS.includes(SPEC.key)) STACK[0]=readLayer();
   busy=true; $('card').classList.add('busy');    // a render can take seconds: say so on the canvas
   let r;
   try{ r = await window.pywebview.api.render(gather()); }
@@ -3070,6 +3125,99 @@ async function mergeGates(){
   toast(t('Same-named regions merged into a single polygon'),'good');
 }
 
+/* ============ NMA / CellMorph: drag the gating on the plot ============
+   Dragging changes the SD multiples (k) of the layer, never free geometry: the layout of
+   the papers (ellipse tangent to the Large/Small lines, thresholds inside their band)
+   is kept, and the values persist with the plot (params). */
+const MORPH_KEYS=['nma','cellmorph'];
+let morphLive=null;
+function morphLayer(){ return (STACK.length===1 && MORPH_KEYS.includes(STACK[0].spec_key)) ? STACK[0] : null; }
+function morphOn(){ return !!(LASTRENDER && LASTRENDER.morph && morphLayer()); }
+function morphHandles(M){
+  const yl=LASTRENDER.ylim, X=k=>M.mx+k*M.sx, large=M.my+M.k_area*M.sy, small=M.my-M.k_area*M.sy;
+  const h=[{k:'k_area',ax:'y',x:M.mx,y:large,tip:'Large / Small (ellipse height)'},
+           {k:'k_area',ax:'y',x:M.mx,y:small,tip:'Large / Small (ellipse height)'},
+           {k:'k_idx',ax:'x',x:X(M.k_idx),y:M.my,tip:'ellipse width'},
+           {k:'t_ni',ax:'x',x:X(M.t_ni),y:small+0.8*(large-small),tip:'N | I'},
+           {k:'t_lrli',ax:'x',x:X(M.t_lrli),y:(large+yl[1])/2,tip:'LR | LI'},
+           {k:'t_srsi',ax:'x',x:X(M.t_srsi),y:(yl[0]+small)/2,tip:M.method==='nma'?'SR | S':'SR | SI'}];
+  if(M.method==='nma') h.push({k:'t_ssi',ax:'x',x:X(M.t_ssi),y:yl[0]+0.25*(small-yl[0]),tip:'S | SI'});
+  return h;
+}
+function morphSVG(){
+  const M=morphLive||LASTRENDER.morph, xl=LASTRENDER.xlim, yl=LASTRENDER.ylim;
+  let h='';
+  if(morphLive){                                   // live preview of the whole layout while dragging
+    const large=M.my+M.k_area*M.sy, small=M.my-M.k_area*M.sy, X=k=>M.mx+k*M.sx;
+    const seg=(x0,y0,x1,y1,d)=>{ const a=dataToDisp(x0,y0), b=dataToDisp(x1,y1);
+      return `<line x1="${a[0]}" y1="${a[1]}" x2="${b[0]}" y2="${b[1]}" stroke="#c0392b" stroke-width="1.6" ${d?'stroke-dasharray="6 4"':''}/>`; };
+    h+=seg(xl[0],large,xl[1],large)+seg(xl[0],small,xl[1],small)+seg(X(M.t_ni),small,X(M.t_ni),large,1)
+      +seg(X(M.t_lrli),large,X(M.t_lrli),yl[1],1)+seg(X(M.t_srsi),yl[0],X(M.t_srsi),small,1);
+    if(M.method==='nma') h+=seg(X(M.t_ssi),yl[0],X(M.t_ssi),small,1);
+    const c=dataToDisp(M.mx,M.my), r=dataToDisp(M.mx+M.k_idx*M.sx,M.my+M.k_area*M.sy);
+    h+=`<ellipse cx="${c[0]}" cy="${c[1]}" rx="${Math.abs(r[0]-c[0])}" ry="${Math.abs(r[1]-c[1])}" fill="none" stroke="#c0392b" stroke-width="1.6"/>`;
+  }
+  morphHandles(M).forEach((d,i)=>{
+    const p=dataToDisp(d.x,d.y);
+    h+=`<circle cx="${p[0].toFixed(1)}" cy="${p[1].toFixed(1)}" r="6.5" fill="#fff" stroke="#c0392b" stroke-width="2"
+          style="pointer-events:auto;cursor:${d.ax==='y'?'ns-resize':'ew-resize'}" onpointerdown="morphDown(event,${i})"><title>${d.tip} — ${M[d.k].toFixed(2)} SD</title></circle>`;
+  });
+  return h;
+}
+function morphDown(e,i){
+  e.stopPropagation(); e.preventDefault();
+  morphLive={...LASTRENDER.morph}; gateDrag={type:'morph',h:morphHandles(morphLive)[i]};
+}
+function morphRange(k){
+  const sp=CATALOG.find(s=>s.key===STACK[0].spec_key), p=sp&&sp.params.find(q=>q.name===k);
+  return p ? [p.lo,p.hi] : [0,8];
+}
+function morphMove(hd,dx,dy){
+  const M=morphLive, [lo,hi]=morphRange(hd.k);
+  let v = hd.ax==='y' ? Math.abs(dy-M.my)/M.sy : (dx-M.mx)/M.sx;    // value -> SD multiple
+  M[hd.k]=Math.round(Math.min(hi,Math.max(lo,v))*100)/100;
+  if(hd.k==='t_srsi' && M.method==='nma' && M.t_ssi<M.t_srsi) M.t_ssi=M.t_srsi;
+  if(hd.k==='t_ssi' && M.t_ssi<M.t_srsi) M.t_ssi=M.t_srsi;
+}
+function setMorphParam(k,v){
+  STACK[0].params[k]=v;
+  if(SPEC && SPEC.key===STACK[0].spec_key){
+    const el=$('plotConfig').querySelector(`[data-pp="${k}"]`);
+    if(el){ el.value=v; if(el.type==='range') badge(el); }
+  }
+}
+function morphCommit(){
+  if(!morphLive || !morphLayer()) { morphLive=null; return; }
+  ['k_area','k_idx','t_ni','t_lrli','t_srsi'].concat(morphLive.method==='nma'?['t_ssi']:[])
+    .forEach(k=>setMorphParam(k,morphLive[k]));
+  morphLive=null;
+}
+async function morphAutofit(){
+  const L=morphLayer(); if(!L){ toast(t('Plot an NMA or CellMorph figure first'),'bad'); return; }
+  const r=await window.pywebview.api.morph_autofit(L);
+  if(!r) return; if(r.error){ toast(r.error,'bad'); return; }
+  setMorphParam('k_area',r.k); setMorphParam('k_idx',r.k); render();
+  toast(t('Ellipse fitted: k = ')+r.k+' ('+Math.round(100*r.coverage)+'%)','good');
+}
+async function morphReport(){
+  const L=morphLayer(); if(!L){ toast(t('Plot an NMA or CellMorph figure first'),'bad'); return; }
+  const r=await window.pywebview.api.morph_report(L,$('morphGrp').value||null,$('morphRep').value||null);
+  if(!r) return; if(r.error){ $('morphOut').textContent=r.error; return; }
+  $('morphOut').textContent=r.text; showTable(t('NMA / CellMorph summary'),r);
+}
+async function morphDeltas(){
+  const L=morphLayer(); if(!L){ toast(t('Plot an NMA or CellMorph figure first'),'bad'); return; }
+  const r=await window.pywebview.api.morph_deltas(L);
+  if(!r) return; if(r.error){ toast(r.error,'bad'); return; }
+  refreshColsKeepConfig(r); toast(t('Columns created: ')+r.created,'good');
+}
+async function morphColumn(){
+  const L=morphLayer(); if(!L){ toast(t('Plot an NMA or CellMorph figure first'),'bad'); return; }
+  const r=await window.pywebview.api.morph_class_column(L,$('morphCol').value);
+  if(!r) return; if(r.error){ toast(r.error,'bad'); return; }
+  refreshColsKeepConfig(r); toast(t('Class column created: ')+r.created,'good');
+}
+
 /* ===================== POLYGONAL REGIONS (draggable gates) ===================== */
 function gScale(){ return $('plot').clientWidth/LASTRENDER.imgW; }
 function dataToDisp(dx,dy){
@@ -3094,7 +3242,7 @@ function toggleGatesLock(){
 
 function placeGates(r){
   const svg=$('gateLayer'), card=$('card');
-  if(!gateMode || !gatesVisible() || !LASTRENDER){ svg.style.display='none'; return; }
+  if((!gateMode && !morphOn()) || !gatesVisible() || !LASTRENDER){ svg.style.display='none'; return; }
   svg.style.display='block';
   svg.setAttribute('width', card.clientWidth); svg.setAttribute('height', card.clientHeight);
   drawGateSVG();
@@ -3104,7 +3252,7 @@ function svgDash(d,def){ return {solid:'none',dashed:'7 4',dotted:'2 3',dashdot:
 function drawGateSVG(){
   if(!LASTRENDER) return;
   let h='';
-  GATES.forEach((g,gi)=>{
+  if(gateMode) GATES.forEach((g,gi)=>{
     const pts=g.points.map(p=>dataToDisp(p[0],p[1]));
     const ptsStr=pts.map(p=>p[0].toFixed(1)+','+p[1].toFixed(1)).join(' ');
     h+=`<polygon points="${ptsStr}" fill="${g.color}22" stroke="${g.color}" stroke-width="${Math.max(1,g.lw||1.4)}" stroke-dasharray="${svgDash(g.dash)}"
@@ -3118,7 +3266,7 @@ function drawGateSVG(){
     if(g.name) h+=`<text x="${lab[0].toFixed(1)}" y="${lab[1].toFixed(1)}" fill="${g.color}" font-size="12" font-weight="bold" text-anchor="middle"
           style="pointer-events:auto;cursor:move" onpointerdown="labelDown(event,${gi})">${g.name}</text>`;
   });
-  LINES.forEach((l,li)=>{                       // draggable threshold lines
+  if(gateMode) LINES.forEach((l,li)=>{          // draggable threshold lines
     const ep=lineEndpointsDisp(l); if(!ep) return;
     h+=`<line x1="${ep[0][0].toFixed(1)}" y1="${ep[0][1].toFixed(1)}" x2="${ep[1][0].toFixed(1)}" y2="${ep[1][1].toFixed(1)}"
           stroke="${l.color}" stroke-width="${Math.max(1.8,l.lw||1.3)}" stroke-dasharray="${svgDash(l.dash,'7 4')}" opacity="0.9"
@@ -3127,6 +3275,7 @@ function drawGateSVG(){
     h+=`<circle cx="${hd[0].toFixed(1)}" cy="${hd[1].toFixed(1)}" r="6" fill="#fff" stroke="${l.color}" stroke-width="2"
           style="pointer-events:auto;cursor:grab" onpointerdown="lineDown(event,${li})"/>`;
   });
+  if(morphOn()) h+=morphSVG();
   $('gateLayer').innerHTML=h;
 }
 function lineAng(l){ return (((l.angle%180)+180)%180); }
@@ -3192,13 +3341,14 @@ document.addEventListener('pointermove',e=>{
   else if(gateDrag.type==='body'){ const g=GATES[gateDrag.gi], ddx=dx-gateDrag.last[0], ddy=dy-gateDrag.last[1];
     g.points=g.points.map(p=>[+(p[0]+ddx).toFixed(4),+(p[1]+ddy).toFixed(4)]); gateDrag.last=[dx,dy]; }
   else if(gateDrag.type==='label'){ GATES[gateDrag.gi].labelxy=[+dx.toFixed(4),+dy.toFixed(4)]; }
+  else if(gateDrag.type==='morph'){ morphMove(gateDrag.h,dx,dy); }
   else if(gateDrag.type==='line'){ const l=LINES[gateDrag.li], aa=lineAng(l);
     if(Math.abs(aa-90)<1e-9){ l.x=+dx.toFixed(4); }            // vertical: only X moves
     else if(aa===0){ l.y=+dy.toFixed(4); }                     // horizontal: only Y moves
     else { l.x=+dx.toFixed(4); l.y=+dy.toFixed(4); } }         // slanted: move the anchor
   drawGateSVG();
 });
-document.addEventListener('pointerup',()=>{ if(!gateDrag) return; const t=gateDrag.type; gateDrag=null; render(); if(t==='line') renderLineList(); else if(t!=='label') countGates(); });
+document.addEventListener('pointerup',()=>{ if(!gateDrag) return; const t=gateDrag.type; if(t==='morph') morphCommit(); gateDrag=null; render(); if(t==='line') renderLineList(); else if(t!=='label') countGates(); });
 
 function gatePolyDbl(e,gi){                 // double-click on the body: insert a vertex
   e.stopPropagation(); const [dx,dy]=dispToData(...cardXY(e)); const g=GATES[gi];
@@ -3517,6 +3667,7 @@ function showTable(title,r){
 function fillAnalysisCols(){
   const cat=COLS.category.map(c=>`<option>${c}</option>`).join('');
   $('ctRow').innerHTML=cat; $('ctCol').innerHTML=cat;
+  $('morphGrp').innerHTML='<option value="">—</option>'+cat; $('morphRep').innerHTML='<option value="">—</option>'+cat;
 }
 function fillAggCols(){
   const all=Object.keys(COLS.kinds);

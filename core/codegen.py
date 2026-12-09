@@ -515,6 +515,60 @@ def _layer_code(spec_key, m, p):
         L.append(f"sns.heatmap(_mat,cmap={_lit(p.get('palette','viridis'))},annot={bool(p.get('annot',True))},"
                  f"fmt='.{dec}f',annot_kws={kws},cbar=True,linewidths={float(p.get('gap',0.0))},ax=ax)")
         L.append(f"ax.set_xlabel({_lit(col)}); ax.set_ylabel({_lit(row)}); ax.tick_params(axis='y',rotation=0)")
+    elif spec_key in ("nma", "cellmorph"):
+        # Same rule as core.stats.morph_settings/morph_classify (CellMorph sheet, cell AM13)
+        from .stats import MORPH_CLASSES
+        nma = spec_key == "nma"
+        canon = MORPH_CLASSES[spec_key]
+        given = [s.strip() for s in str(p.get("names") or "").split(",")]
+        names = {c: (given[i] if i < len(given) and given[i] else c) for i, c in enumerate(canon)}
+        ref, vals = m.get("ref"), [v.strip() for v in str(p.get("ref_vals") or "").split(",") if v.strip()]
+        ka, ki = float(p.get("k_area", 2)), float(p.get("k_idx", 2))
+        t = {k: float(p.get(k, d)) for k, d in (("t_ni", 2), ("t_lrli", 2), ("t_srsi", 2), ("t_ssi", 3))}
+        if not nma:
+            t["t_ssi"] = t["t_srsi"]
+        t["t_ssi"] = max(t["t_ssi"], t["t_srsi"])
+        L.append("from matplotlib.patches import Ellipse")
+        L.append(f"_d=df[[{_lit(x)},{_lit(y)}]+([{_lit(ref)}] if {_lit(ref)} else [])].copy()")
+        L.append(f"_d['_x']=pd.to_numeric(_d[{_lit(x)}],errors='coerce'); _d['_y']=pd.to_numeric(_d[{_lit(y)}],errors='coerce')")
+        L.append("_d=_d.dropna(subset=['_x','_y'])")
+        L.append(f"_r=_d[_d[{_lit(ref)}].astype(str).isin({vals!r})] if {_lit(ref)} and {vals!r} else _d   # reference cells")
+        L.append("_mx,_sx,_my,_sy=_r['_x'].mean(),_r['_x'].std(),_r['_y'].mean(),_r['_y'].std()   # sample SD")
+        L.append(f"_large,_small=_my+{ka}*_sy,_my-{ka}*_sy")
+        L.append(f"_xni,_xlrli,_xsrsi,_xssi=[_mx+k*_sx for k in ({t['t_ni']},{t['t_lrli']},{t['t_srsi']},{t['t_ssi']})]")
+        L.append("_c=np.select([(_d['_y']>_large)&(_d['_x']<_xlrli),_d['_y']>_large,(_d['_y']<_small)&(_d['_x']<_xsrsi),"
+                 "(_d['_y']<_small)&(_d['_x']<_xssi),_d['_y']<_small,_d['_x']>_xni],"
+                 "['LR','LI','SR','S','SI','I'],'N')")
+        if hue:
+            L.append(f"sns.scatterplot(x=_d['_x'],y=_d['_y'],hue=df.loc[_d.index,{_lit(hue)}],s={float(p.get('psize',14))},"
+                     f"alpha={float(p.get('alpha',0.75))},edgecolor='none',ax=ax)")
+        else:
+            L.append(f"ax.scatter(_d['_x'],_d['_y'],s={float(p.get('psize',14))},alpha={float(p.get('alpha',0.75))},color='0.25',lw=0)")
+        L.append("ax.axhline(_large,color='#222',lw=1); ax.axhline(_small,color='#222',lw=1)")
+        L.append("_xl,_yl=ax.get_xlim(),ax.get_ylim()")
+        L.append("ax.plot([_xlrli]*2,[_large,_yl[1]],'--',color='#222',lw=1)")
+        L.append("ax.plot([_xni]*2,[_small,_large],'--',color='#222',lw=1)")
+        L.append("ax.plot([_xsrsi]*2,[_yl[0],_small],'--',color='#222',lw=1)")
+        if nma:
+            L.append("ax.plot([_xssi]*2,[_yl[0],_small],'--',color='#222',lw=1)")
+        if p.get("show_ellipse", True):
+            L.append(f"ax.add_patch(Ellipse((_mx,_my),2*{ki}*_sx,2*{ka}*_sy,fill=False,ec='#c0392b',lw=1.4))")
+        L.append(f"_names={names!r}")
+        L.append("_reg={'LR':(_xl[0],_large),'LI':(_xlrli,_large),'N':(_xl[0],_small),'I':(_xni,_small),"
+                 "'SR':(_xl[0],_yl[0]),'S':(_xsrsi,_yl[0]),'SI':(_xssi,_yl[0])}")
+        L.append("for _k,(_x0,_y0) in _reg.items():")
+        L.append("    if _k not in _names: continue")
+        L.append("    _top=_yl[1] if _k in ('LR','LI') else (_large if _k in ('N','I') else _small)")
+        L.append("    _txt=_names[_k]" + ("+f\"\\n{100*(_c==_k).mean():.1f}%\"" if p.get("show_pct", True) else ""))
+        L.append("    ax.text(_x0+0.015*(_xl[1]-_xl[0]),_top-0.015*(_yl[1]-_yl[0]),_txt,ha='left',va='top',fontsize=8,fontweight='bold')")
+        L.append("ax.set_xlim(_xl); ax.set_ylim(_yl)")
+        L.append(f"ax.set_xlabel({_lit(x)}); ax.set_ylabel({_lit(y)})")
+        skipped = [n for n, on in (("tracking paths", m.get("id")), ("marker style", m.get("style")),
+                                   ("density", p.get("view", "points") != "points"),
+                                   ("class means", p.get("show_means")),
+                                   ("reference crosses", p.get("show_ref"))) if on]
+        if skipped:
+            L.append(f"# not reproduced here: {', '.join(skipped)} (see the app's figure)")
     else:
         L.append(f"# type '{spec_key}' not supported by the code generator")
     return L

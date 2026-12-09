@@ -501,6 +501,7 @@ class Api:
                     axes=rect(ax.get_window_extent()), faceted=faceted, texts=texts,
                     legend_items=leg_items, legend_title=leg_title,
                     xlim=[float(xl[0]), float(xl[1])], ylim=[float(yl[0]), float(yl[1])],
+                    morph=None if faceted else getattr(ax, "_np_morph", None),
                     legend=None if faceted else (rect(leg.get_window_extent()) if leg else None))
 
     def pick(self, px, py):
@@ -812,6 +813,96 @@ class Api:
         else:
             self._view = self._df
         return self._info(extra={"created": col})
+
+    # ---------------- NMA / CellMorph (rule-based classes, not polygon gates) -------- #
+    def _morph(self, layer):
+        from core.plot_registry import morph_settings_from, morph_names
+        if not layer or layer.get("spec_key") not in ("nma", "cellmorph"):
+            raise ValueError("Plot an NMA or CellMorph figure first (Plot tab).")
+        method, m = layer["spec_key"], layer["mapping"]
+        p = dict(layer.get("params") or {}, __full__=self._view)
+        st = morph_settings_from(self._view, m, p, method)
+        return st, morph_names(p, method), m
+
+    def morph_class_column(self, layer, colname):
+        """Class of every cell (N, I, SR, (S), SI, LR, LI - with the user's names) as a new
+        column: thresholds from the current view's reference, applied to the whole data."""
+        if self._view is None:
+            return None
+        col = (colname or "Class").strip() or "Class"
+        try:
+            st, names, m = self._morph(layer)
+            cls = S.morph_classify(self._df, m["x"], m["y"], st, names)
+        except Exception as e:
+            return dict(error=str(e))
+        self._df = self._df.copy()
+        self._df[col] = cls
+        if self._view is not self._df:
+            self._view = self._view.copy()
+            self._view[col] = cls.reindex(self._view.index)
+        else:
+            self._view = self._df
+        return self._info(extra={"created": col})
+
+    def morph_report(self, layer, group_col=None, rep_col=None):
+        """Spreadsheet summary (n, % per class per group, mean +/- SD across replicates,
+        class means) or, with an id channel, the trackingCellMorph table (CV, % time)."""
+        if self._view is None:
+            return None
+        try:
+            st, names, m = self._morph(layer)
+            cls = S.morph_classify(self._view, m["x"], m["y"], st, names)
+            if m.get("id"):
+                cols, rows = S.morph_tracks(self._view, m["id"], m["x"], m["y"], cls, m.get("time"))
+            else:
+                order = [names[c] for c in S.MORPH_CLASSES[st["method"]]]
+                cols, rows = S.morph_summary(self._view, cls, group_col or None, rep_col or None,
+                                             m["x"], m["y"], order)
+        except Exception as e:
+            return dict(error=str(e))
+        self._table = pd.DataFrame(rows, columns=cols)
+        th = ("N|I {t_ni:g}  LR|LI {t_lrli:g}  " + ("SR|S {t_srsi:g}  S|SI {t_ssi:g}"
+              if st["method"] == "nma" else "SR|SI {t_srsi:g}")).format(**st)
+        text = (f"Reference: n={st['n_ref']}  index {st['mx']:.4g} ± {st['sx']:.4g}  "
+                f"area {st['my']:.4g} ± {st['sy']:.4g} (mean ± SD)\n"
+                f"Large > {st['large']:.4g}  Small < {st['small']:.4g}  (area ± {st['k_area']:g} SD)\n"
+                f"Thresholds (SD of index): {th}\n"
+                f"Ellipse holds {100 * st['coverage']:.0f}% of the reference (protocol: ≥ 90%)")
+        return dict(columns=cols, rows=[[str(v) for v in r] for r in rows], text=text)
+
+    def morph_deltas(self, layer):
+        """Add delta_<area> and delta_<index> = value(t)/value(t-1) per cell (the
+        trackingCellMorph 'Delta', a ratio). Needs the id (+ time) channels."""
+        if self._df is None:
+            return None
+        m = (layer or {}).get("mapping") or {}
+        if not m.get("id"):
+            return dict(error="Set the cell id (and time) channels of the plot first.")
+        try:
+            new = S.morph_deltas(self._df, m["id"], [m["y"], m["x"]], m.get("time"))
+        except Exception as e:
+            return dict(error=str(e))
+        self._df = self._df.assign(**new)
+        if self._view is not self._df:
+            self._view = self._view.assign(**{k: v.reindex(self._view.index) for k, v in new.items()})
+        else:
+            self._view = self._df
+        return self._info(extra={"created": ", ".join(new)})
+
+    def morph_autofit(self, layer, target=0.90):
+        """Smallest k (same for area and index) whose ellipse holds >= target of the
+        reference cells - the CellMorph protocol's 90% rule."""
+        if self._view is None:
+            return None
+        try:
+            for k in np.arange(1.0, 4.001, 0.05):
+                lay = dict(layer, params=dict(layer.get("params") or {}, k_area=k, k_idx=k))
+                st = self._morph(lay)[0]
+                if st["coverage"] >= target:
+                    return dict(k=round(float(k), 2), coverage=st["coverage"])
+        except Exception as e:
+            return dict(error=str(e))
+        return dict(k=4.0, coverage=st["coverage"])
 
     def to_category(self, col):
         """Convert a numeric column to text (e.g. track_id) so it can be used as a
