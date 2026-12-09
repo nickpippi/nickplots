@@ -922,13 +922,14 @@ def morph_settings_from(df, m, p, method):
 
 
 def parse_ref_lock(p):
-    """'mean idx, SD idx, mean area, SD area, n' -> tuple, or None when empty (live)."""
+    """'mean idx, SD idx, mean area, SD area, n[, x0, x1, y0, y1]' -> list, or None when
+    empty (live). The optional last 4 freeze the axes, so a filtered view keeps the frame."""
     txt = str(p.get("ref_lock") or "").strip()
     if not txt:
         return None
     v = [float(t) for t in txt.replace(";", ",").split(",") if t.strip()]
-    if len(v) != 5 or v[1] <= 0 or v[3] <= 0:
-        raise ValueError("Locked reference must be 5 numbers: mean index, SD index, mean area, SD area, n.")
+    if len(v) not in (5, 9) or v[1] <= 0 or v[3] <= 0:
+        raise ValueError("Locked reference must be 5 numbers (mean index, SD index, mean area, SD area, n), optionally + 4 axis limits.")
     return v
 
 
@@ -1039,6 +1040,9 @@ def _r_morph(ax, df, m, p, method):
     ys = np.r_[fy, st["small"], st["large"]]
     px, py = 0.06 * (np.ptp(xs) or 1), 0.06 * (np.ptp(ys) or 1)
     xl, yl = [xs.min() - px, xs.max() + px], [ys.min() - py, ys.max() + py]
+    lock = parse_ref_lock(p)
+    if lock and len(lock) == 9 and not tid:   # locked frame: same axes whatever the filter
+        xl, yl = [lock[5], lock[6]], [lock[7], lock[8]]
     # every band must be tall/wide enough for its 2-line label (name + %), otherwise the
     # label runs past the axes and is cut by the spine/ticks
     for _ in range(3):                         # few passes: widening one band grows the span
@@ -1138,7 +1142,7 @@ def _morph_spec(key, label, render, method):
                   Channel("time", accepts=(NUMBER,), label="time (tracking order)")],
         params=[Param("ref_vals", "text", "", label="reference level(s), comma-sep (empty = all)"),
                 Param("ref_lock", "text", "",
-                      label="locked reference: mean idx, SD idx, mean area, SD area, n (empty = recompute)"),
+                      label="locked reference: mean idx, SD idx, mean area, SD area, n, axes (empty = recompute)"),
                 Param("k_area", "float", 2.0, 0.5, 5.0, label="area SD (ellipse height = Large/Small)"),
                 Param("k_idx", "float", 2.0, 0.5, 5.0, label="index SD (ellipse width)"),
                 Param("t_ni", "float", 2.0, 0.0, 8.0, label="N | I threshold (SD of index)"),

@@ -1795,7 +1795,7 @@ const PT_PARAM = {
   "size channel: smallest point":"canal tamanho: menor ponto (área)",
   "size channel: largest point":"canal tamanho: maior ponto (área)",
   "reference level(s), comma-sep (empty = all)":"nível(is) de referência, separados por vírgula (vazio = todos)",
-  "locked reference: mean idx, SD idx, mean area, SD area, n (empty = recompute)":"referência travada: média índice, DP índice, média área, DP área, n (vazio = recalcular)",
+  "locked reference: mean idx, SD idx, mean area, SD area, n, axes (empty = recompute)":"referência travada: média índice, DP índice, média área, DP área, n, eixos (vazio = recalcular)",
   "area SD (ellipse height = Large/Small)":"DP da área (altura da elipse = Large/Small)",
   "index SD (ellipse width)":"DP do índice (largura da elipse)",
   "N | I threshold (SD of index)":"limiar N | I (DP do índice)",
@@ -2488,6 +2488,9 @@ async function activateTabState(i){
     const r=await window.pywebview.api.activate_dataset(tb.ds);
     if(r && !r.error) onData(r);
   }
+  // the filter belongs to the tab: re-apply it in Python, or the previous tab's filter stays
+  const fr=await window.pywebview.api.set_filter((tb.ui&&tb.ui.filter)||'');
+  if(fr && !fr.error) onData(fr);
   applyUI(tb.ui);                                 // restores config + re-renders
 }
 async function switchTab(i){
@@ -3210,7 +3213,8 @@ function morphLock(){
   const L=morphLayer(); if(!L || !LASTRENDER || !LASTRENDER.morph){ toast(t('Plot an NMA or CellMorph figure first'),'bad'); return; }
   const M=LASTRENDER.morph, on=!(L.params.ref_lock||'').trim();
   const r=v=>+v.toPrecision(8);
-  setMorphParam('ref_lock', on ? [r(M.mx),r(M.sx),r(M.my),r(M.sy),M.n_ref].join(', ') : '');
+  const xl=LASTRENDER.xlim||[], yl=LASTRENDER.ylim||[];   // freeze the frame too
+  setMorphParam('ref_lock', on ? [r(M.mx),r(M.sx),r(M.my),r(M.sy),M.n_ref,...[xl[0],xl[1],yl[0],yl[1]].map(r)].join(', ') : '');
   render();
   toast(on ? t('Thresholds locked: filters no longer move the lines') : t('Thresholds unlocked: recomputed from the current data'),'good');
 }
