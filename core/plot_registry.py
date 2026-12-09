@@ -1065,11 +1065,12 @@ def _r_morph(ax, df, m, p, method):
         ax.add_patch(Ellipse((st["mx"], st["my"]), 2 * st["k_idx"] * st["sx"],
                              2 * st["k_area"] * st["sy"], fill=False, ec="#c0392b", lw=1.4,
                              zorder=3.3))
-    if st["locked"]:
+    notes = p.get("show_notes", True)
+    if st["locked"] and notes:
         ax.text(0.01, 0.01, f"thresholds LOCKED (reference n={st['n_ref']})",
                 transform=ax.transAxes, ha="left", va="bottom", fontsize=7.5, color="#1f4e8c",
                 zorder=7, bbox=dict(fc="white", ec="#1f4e8c", alpha=0.85, boxstyle="round,pad=0.2"))
-    elif not (m.get("ref") and str(p.get("ref_vals") or "").strip()):
+    elif notes and not (m.get("ref") and str(p.get("ref_vals") or "").strip()):
         ax.text(0.5, 0.985, "reference = ALL cells — set the reference column + level (healthy control)",
                 transform=ax.transAxes, ha="center", va="top", fontsize=7.5, color="#c0392b",
                 zorder=7, bbox=dict(fc="white", ec="#c0392b", alpha=0.85, boxstyle="round,pad=0.2"))
@@ -1154,6 +1155,7 @@ def _morph_spec(key, label, render, method):
                 Param("show_means", "bool", method == "nma", label="class means (squares)"),
                 Param("show_ref", "bool", False, label="mark reference cells (+)"),
                 Param("show_cov", "bool", True, label="ellipse coverage of the reference"),
+                Param("show_notes", "bool", True, label="notes on the plot (no reference / LOCKED)"),
                 Param("psize", "float", 14, 2, 80, label="point size"),
                 Param("alpha", "float", 0.75, 0.05, 1.0), _PAL])
 
